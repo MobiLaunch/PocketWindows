@@ -157,11 +157,16 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                 running = true
                 status = "Running hardware probes…"
                 scope.launch {
-                    report = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        DeviceDiagnostics.collect(context)
+                    try {
+                        report = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            DeviceDiagnostics.collect(context)
+                        }
+                        status = "Diagnostics complete."
+                    } catch (error: Exception) {
+                        status = "Diagnostics failed: ${error.message ?: error.javaClass.simpleName}"
+                    } finally {
+                        running = false
                     }
-                    status = "Diagnostics complete."
-                    running = false
                 }
             },
             modifier = Modifier.fillMaxWidth()
