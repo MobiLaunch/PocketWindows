@@ -31,7 +31,8 @@ internal data class UpdateManifest(
     val versionCode: Long,
     val versionName: String,
     val commit: String,
-    val artifactId: Long
+    val artifactId: Long,
+    val archiveSha256: String
 )
 
 internal data class UpdateCheck(
@@ -118,16 +119,23 @@ internal object UpdateManager {
                     it.optString("name") == ARTIFACT_NAME &&
                     it.optJSONObject("workflow_run")?.optString("head_branch") == "main"
             }
-            .maxByOrNull {
-                it.optJSONObject("workflow_run")?.optLong("run_number") ?: 0L
-            } ?: throw IOException("No PocketWindows development build artifact has been published yet.")
-        val run = latestArtifact.getJSONObject("workflow_run")
+            .maxByOrNull { it.optString("created_at") }
+            ?: throw IOException("No PocketWindows development build artifact has been published yet.")
+        val runId = latestArtifact.getJSONObject("workflow_run").getLong("id")
+        val run = githubJson("https://api.github.com/repos/$OWNER/$REPO/actions/runs/$runId", token)
         val versionCode = run.getLong("run_number")
+        val archiveSha256 = latestArtifact.optString("digest")
+            .removePrefix("sha256:")
+            .lowercase()
+        if (!archiveSha256.matches(Regex("[a-f0-9]{64}"))) {
+            throw IOException("GitHub did not provide a valid digest for the update artifact.")
+        }
         val manifest = UpdateManifest(
             versionCode = versionCode,
             versionName = "0.2.$versionCode",
             commit = run.optString("head_sha", "unknown"),
-            artifactId = latestArtifact.getLong("id")
+            artifactId = latestArtifact.getLong("id"),
+            archiveSha256 = archiveSha256
         )
         val current = if (Build.VERSION.SDK_INT >= 28) {
             context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
@@ -143,7 +151,22 @@ internal object UpdateManager {
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
         val archive = File(directory, "pocketwindows-update.zip")
         val apk = File(directory, "pocketwindows-update.apk")
+        apk.delete()
         downloadArtifactToFile(manifest.artifactId, token, archive)
+        val archiveDigest = MessageDigest.getInstance("SHA-256")
+        val actualArchiveHash = archive.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                archiveDigest.update(buffer, 0, count)
+            }
+            archiveDigest.digest().joinToString("") { "%02x".format(it) }
+        }
+        if (actualArchiveHash != manifest.archiveSha256) {
+            archive.delete()
+            throw IOException("Downloaded update artifact failed its SHA-256 integrity check.")
+        }
 
         var embeddedManifest: JSONObject? = null
         try {
