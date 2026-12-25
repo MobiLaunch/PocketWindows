@@ -16,7 +16,11 @@ internal data class WindowsLibraryEntry(
     val displayName: String,
     val storedName: String,
     val sizeBytes: Long,
-    val importedAt: Long
+    val importedAt: Long,
+    val architecture: String = "",
+    val bitness: Int = 0,
+    val subsystem: String = "",
+    val machine: Int = 0
 ) {
     val extension: String get() = displayName.substringAfterLast('.', "").lowercase()
 }
@@ -39,7 +43,11 @@ internal object WindowsLibrary {
                     displayName = item.optString("displayName"),
                     storedName = item.optString("storedName"),
                     sizeBytes = item.optLong("sizeBytes"),
-                    importedAt = item.optLong("importedAt")
+                    importedAt = item.optLong("importedAt"),
+                    architecture = item.optString("architecture"),
+                    bitness = item.optInt("bitness"),
+                    subsystem = item.optString("subsystem"),
+                    machine = item.optInt("machine")
                 )
                 if (entry.id.isNotBlank() && entry.storedName.isNotBlank() &&
                     File(libraryDirectory(context), entry.storedName).isFile
@@ -98,25 +106,36 @@ internal object WindowsLibrary {
             }
             if (copied == 0L) throw IllegalArgumentException("The selected file is empty.")
             val header = FileInputStream(destination).use { input ->
-                ByteArray(8).also { input.read(it) }
+                ByteArray(8).also { bytes ->
+                    var offset = 0
+                    while (offset < bytes.size) {
+                        val count = input.read(bytes, offset, bytes.size - offset)
+                        if (count < 0) break
+                        offset += count
+                    }
+                }
             }
-            val validHeader = when (extension) {
-                "exe" -> header[0] == 'M'.code.toByte() && header[1] == 'Z'.code.toByte()
-                "msi" -> header.contentEquals(byteArrayOf(
-                    0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(),
-                    0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte()
-                ))
-                else -> false
-            }
-            if (!validHeader) {
-                throw IllegalArgumentException("The selected file does not have a valid Windows $extension file header.")
+            val peInfo = if (extension == "exe") {
+                PeInspector.inspect(destination)
+                    ?: throw IllegalArgumentException("The selected EXE has no valid Windows PE header.")
+            } else null
+            val validMsi = extension == "msi" && header.contentEquals(byteArrayOf(
+                0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(),
+                0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte()
+            ))
+            if (extension == "msi" && !validMsi) {
+                throw IllegalArgumentException("The selected MSI does not have a valid Windows Installer compound-file header.")
             }
             val entry = WindowsLibraryEntry(
                 id = id,
                 displayName = displayName,
                 storedName = storedName,
                 sizeBytes = copied,
-                importedAt = System.currentTimeMillis()
+                importedAt = System.currentTimeMillis(),
+                architecture = peInfo?.architecture ?: "",
+                bitness = peInfo?.bitness ?: 0,
+                subsystem = peInfo?.subsystem ?: "",
+                machine = peInfo?.machine ?: 0
             )
             save(context, entries(context) + entry)
             return entry
@@ -148,6 +167,10 @@ internal object WindowsLibrary {
                 put("storedName", entry.storedName)
                 put("sizeBytes", entry.sizeBytes)
                 put("importedAt", entry.importedAt)
+                put("architecture", entry.architecture)
+                put("bitness", entry.bitness)
+                put("subsystem", entry.subsystem)
+                put("machine", entry.machine)
             })
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
