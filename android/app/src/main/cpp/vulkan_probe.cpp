@@ -8,11 +8,11 @@ static std::string versionString(uint32_t v){std::ostringstream o;o<<VK_VERSION_
 static bool hasExt(const std::vector<VkExtensionProperties>& xs,const char*n){return std::any_of(xs.begin(),xs.end(),[n](const VkExtensionProperties&x){return std::string(x.extensionName)==n;});}
 static const char* queueFlags(VkQueueFlags f){static thread_local std::string s;s.clear();if(f&VK_QUEUE_GRAPHICS_BIT)s+="GRAPHICS ";if(f&VK_QUEUE_COMPUTE_BIT)s+="COMPUTE ";if(f&VK_QUEUE_TRANSFER_BIT)s+="TRANSFER ";if(f&VK_QUEUE_SPARSE_BINDING_BIT)s+="SPARSE ";return s.empty()?"NONE":s.c_str();}
 extern "C" JNIEXPORT jstring JNICALL Java_com_mobilaunch_pocketwindows_VulkanProbe_query(JNIEnv*env,jobject){
- VkApplicationInfo ai{};ai.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO;ai.pApplicationName="PocketWindows probe";ai.applicationVersion=1;ai.pEngineName="PocketWindows";ai.engineVersion=1;ai.apiVersion=VK_API_VERSION_1_1;
+ VkApplicationInfo ai{};ai.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO;ai.pApplicationName="PocketWindows probe";ai.applicationVersion=1;ai.pEngineName="PocketWindows";ai.engineVersion=1;ai.apiVersion=VK_API_VERSION_1_0;
  VkInstanceCreateInfo ci{};ci.sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;ci.pApplicationInfo=&ai;VkInstance instance=VK_NULL_HANDLE;VkResult r=vkCreateInstance(&ci,nullptr,&instance);
  if(r!=VK_SUCCESS){std::string e="Vulkan instance creation failed (VkResult "+std::to_string(r)+").";return env->NewStringUTF(e.c_str());}
  std::ostringstream o;o<<"Vulkan instance: created\\n";uint32_t ic=0;vkEnumerateInstanceExtensionProperties(nullptr,&ic,nullptr);std::vector<VkExtensionProperties> ix(ic);if(ic)vkEnumerateInstanceExtensionProperties(nullptr,&ic,ix.data());
- o<<"Instance extensions: "<<ic<<"\\nAndroid surface extension: "<<(hasExt(ix,VK_KHR_ANDROID_SURFACE_EXTENSION_NAME)?"available":"not advertised")<<"\\n";
+ o<<"Instance extensions: "<<ic<<"\\nAndroid surface extension: "<<(hasExt(ix,"VK_KHR_android_surface")?"available":"not advertised")<<"\\n";
  uint32_t dc=0;r=vkEnumeratePhysicalDevices(instance,&dc,nullptr);if(r!=VK_SUCCESS||!dc){vkDestroyInstance(instance,nullptr);std::string e="No Vulkan physical devices found (VkResult "+std::to_string(r)+").";return env->NewStringUTF(e.c_str());}
  std::vector<VkPhysicalDevice> ds(dc);vkEnumeratePhysicalDevices(instance,&dc,ds.data());o<<"Physical devices: "<<dc<<"\\n";
  struct F{VkFormat f;const char*n;};const F fs[]={{VK_FORMAT_R8G8B8A8_UNORM,"R8G8B8A8_UNORM"},{VK_FORMAT_B8G8R8A8_UNORM,"B8G8R8A8_UNORM"},{VK_FORMAT_R16G16B16A16_SFLOAT,"R16G16B16A16_SFLOAT"},{VK_FORMAT_D32_SFLOAT,"D32_SFLOAT"},{VK_FORMAT_BC1_RGBA_UNORM_BLOCK,"BC1_RGBA"},{VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK,"ETC2_RGBA8"},{VK_FORMAT_ASTC_4x4_UNORM_BLOCK,"ASTC_4x4"}};
