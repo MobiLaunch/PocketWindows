@@ -5,6 +5,7 @@ A native Android host for Windows application compatibility, with PC gaming as a
 ## Current application features
 
 - Import Windows `.exe` and `.msi` files through Android's document picker.
+- Validate PE headers and show executable architecture, bitness, and subsystem in the library.
 - Copy imported files into app-private storage; no broad storage permission is requested.
 - Persist the library across app restarts and remove imported files from the library.
 - Collect device, ABI, memory, storage, thermal, OpenGL ES, and Vulkan diagnostics.

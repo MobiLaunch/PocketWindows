@@ -60,6 +60,9 @@ jobs:
           mkdir -p build
           x86_64-w64-mingw32-gcc -O2 -municode -mwindows samples/hello_win64.c -o build/hello-win64.exe
 
+      - name: Run JVM unit tests
+        run: gradle -p android :app:testDebugUnitTest
+
       - name: Assemble debug APK
         run: gradle -p android :app:assembleDebug
 
