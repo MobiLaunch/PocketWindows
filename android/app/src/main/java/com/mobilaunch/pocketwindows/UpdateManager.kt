@@ -8,11 +8,14 @@ import android.provider.Settings
 import android.util.Base64
 import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipInputStream
 import java.security.KeyStore
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -28,8 +31,7 @@ internal data class UpdateManifest(
     val versionCode: Long,
     val versionName: String,
     val commit: String,
-    val apkAssetId: Long,
-    val sha256: String
+    val artifactId: Long
 )
 
 internal data class UpdateCheck(
@@ -42,7 +44,7 @@ internal data class UpdateCheck(
 internal object UpdateManager {
     private const val OWNER = "MobiLaunch"
     private const val REPO = "PocketWindows"
-    private const val CHANNEL_PREFIX = "pocketwindows-dev-"
+    private const val ARTIFACT_NAME = "pocketwindows-dev-update"
     private const val KEY_ALIAS = "pocketwindows.update.token"
     private const val PREFS = "pocketwindows_secure"
     private const val TOKEN_KEY = "github_pat"
@@ -98,47 +100,35 @@ internal object UpdateManager {
 
     suspend fun checkForUpdate(context: Context): UpdateCheck = withContext(Dispatchers.IO) {
         val token = loadToken(context) ?: throw IOException("Add a GitHub read-only token first.")
-        val releases = org.json.JSONArray(
+        val artifactResponse = JSONObject(
             String(
                 openGitHub(
-                    "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100",
+                    "https://api.github.com/repos/$OWNER/$REPO/actions/artifacts?per_page=100",
                     token,
                     "application/vnd.github+json"
                 ),
                 Charsets.UTF_8
             )
         )
-        val release = (0 until releases.length())
-            .map { releases.getJSONObject(it) }
+        val artifacts = artifactResponse.getJSONArray("artifacts")
+        val latestArtifact = (0 until artifacts.length())
+            .map { artifacts.getJSONObject(it) }
             .filter {
-                it.optBoolean("prerelease") &&
-                    it.optString("tag_name").startsWith(CHANNEL_PREFIX)
+                !it.optBoolean("expired") &&
+                    it.optString("name") == ARTIFACT_NAME &&
+                    it.optJSONObject("workflow_run")?.optString("head_branch") == "main"
             }
             .maxByOrNull {
-                it.optString("tag_name").removePrefix(CHANNEL_PREFIX).toLongOrNull() ?: 0L
-            } ?: throw IOException("No PocketWindows development release has been published yet.")
-        val assets = release.getJSONArray("assets")
-        var manifestAssetId: Long? = null
-        for (index in 0 until assets.length()) {
-            val asset = assets.getJSONObject(index)
-            if (asset.optString("name") == "pocketwindows-update.json") {
-                manifestAssetId = asset.getLong("id")
-                break
-            }
-        }
-        val assetId = manifestAssetId ?: throw IOException("The development release has no update manifest yet.")
-        val manifestJson = JSONObject(String(downloadAssetBytes(assetId, token), Charsets.UTF_8))
-        val apkAssetId = findAssetId(assets, manifestJson.getString("apkAsset"))
+                it.optJSONObject("workflow_run")?.optLong("run_number") ?: 0L
+            } ?: throw IOException("No PocketWindows development build artifact has been published yet.")
+        val run = latestArtifact.getJSONObject("workflow_run")
+        val versionCode = run.getLong("run_number")
         val manifest = UpdateManifest(
-            versionCode = manifestJson.getLong("versionCode"),
-            versionName = manifestJson.getString("versionName"),
-            commit = manifestJson.optString("commit", "unknown"),
-            apkAssetId = apkAssetId,
-            sha256 = manifestJson.getString("sha256").lowercase()
+            versionCode = versionCode,
+            versionName = "0.2.$versionCode",
+            commit = run.optString("head_sha", "unknown"),
+            artifactId = latestArtifact.getLong("id")
         )
-        if (!manifest.sha256.matches(Regex("[a-f0-9]{64}"))) {
-            throw IOException("The update manifest contains an invalid SHA-256 digest.")
-        }
         val current = if (Build.VERSION.SDK_INT >= 28) {
             context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
         } else {
@@ -148,19 +138,72 @@ internal object UpdateManager {
         UpdateCheck(current, manifest)
     }
 
-    private fun findAssetId(assets: org.json.JSONArray, name: String): Long {
-        for (index in 0 until assets.length()) {
-            val asset = assets.getJSONObject(index)
-            if (asset.optString("name") == name) return asset.getLong("id")
-        }
-        throw IOException("The development release is missing $name.")
-    }
-
     suspend fun downloadAndVerify(context: Context, manifest: UpdateManifest): File = withContext(Dispatchers.IO) {
         val token = loadToken(context) ?: throw IOException("GitHub token is no longer available.")
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
+        val archive = File(directory, "pocketwindows-update.zip")
         val apk = File(directory, "pocketwindows-update.apk")
-        downloadAssetToFile(manifest.apkAssetId, token, apk)
+        val manifestFile = File(directory, "pocketwindows-update.json")
+        downloadArtifactToFile(manifest.artifactId, token, archive)
+
+        var embeddedManifest: JSONObject? = null
+        try {
+            ZipInputStream(FileInputStream(archive)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    when (entry.name.substringAfterLast('/')) {
+                        "pocketwindows-update.json" -> {
+                            val bytes = ByteArrayOutputStream()
+                            val buffer = ByteArray(8 * 1024)
+                            var total = 0
+                            while (true) {
+                                val count = zip.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                if (total > 1024 * 1024) throw IOException("Update manifest exceeds the 1 MiB safety limit.")
+                                bytes.write(buffer, 0, count)
+                            }
+                            manifestFile.writeBytes(bytes.toByteArray())
+                            embeddedManifest = JSONObject(String(bytes.toByteArray(), Charsets.UTF_8))
+                        }
+                        "pocketwindows-dev.apk" -> {
+                            FileOutputStream(apk).use { output ->
+                                val buffer = ByteArray(128 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val count = zip.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    if (total > 250L * 1024L * 1024L) {
+                                        throw IOException("Update package exceeds the 250 MiB safety limit.")
+                                    }
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+        } finally {
+            archive.delete()
+        }
+
+        val data = embeddedManifest ?: throw IOException("The update bundle is missing its manifest.")
+        if (!apk.isFile) throw IOException("The update bundle is missing the APK.")
+        if (data.optLong("versionCode") != manifest.versionCode ||
+            data.optString("commit") != manifest.commit
+        ) {
+            apk.delete()
+            manifestFile.delete()
+            throw IOException("Downloaded update metadata does not match the selected GitHub build.")
+        }
+        val expectedHash = data.optString("sha256").lowercase()
+        if (!expectedHash.matches(Regex("[a-f0-9]{64}"))) {
+            apk.delete()
+            manifestFile.delete()
+            throw IOException("The update manifest contains an invalid SHA-256 digest.")
+        }
         val digest = MessageDigest.getInstance("SHA-256")
         val actual = apk.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -171,7 +214,8 @@ internal object UpdateManager {
             }
             digest.digest().joinToString("") { "%02x".format(it) }
         }
-        if (actual != manifest.sha256) {
+        manifestFile.delete()
+        if (actual != expectedHash) {
             apk.delete()
             throw IOException("Update integrity check failed: SHA-256 did not match.")
         }
@@ -234,11 +278,8 @@ internal object UpdateManager {
     private fun githubJson(url: String, token: String): JSONObject =
         JSONObject(String(openGitHub(url, token, "application/vnd.github+json"), Charsets.UTF_8))
 
-    private fun downloadAssetBytes(assetId: Long, token: String): ByteArray =
-        openGitHub("https://api.github.com/repos/$OWNER/$REPO/releases/assets/$assetId", token, "application/octet-stream")
-
-    private fun downloadAssetToFile(assetId: Long, token: String, destination: File) {
-        var currentUrl = "https://api.github.com/repos/$OWNER/$REPO/releases/assets/$assetId"
+    private fun downloadArtifactToFile(artifactId: Long, token: String, destination: File) {
+        var currentUrl = "https://api.github.com/repos/$OWNER/$REPO/actions/artifacts/$artifactId/zip"
         var includeAuthorization = true
         repeat(5) {
             val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
@@ -256,7 +297,7 @@ internal object UpdateManager {
                 val contentLength = connection.contentLengthLong
                 if (contentLength > 250L * 1024L * 1024L) {
                     connection.disconnect()
-                    throw IOException("Update package exceeds the 250 MiB safety limit.")
+                    throw IOException("Update archive exceeds the 300 MiB safety limit.")
                 }
                 try {
                     connection.inputStream.use { input ->
@@ -267,8 +308,8 @@ internal object UpdateManager {
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 total += count
-                                if (total > 250L * 1024L * 1024L) {
-                                    throw IOException("Update package exceeds the 250 MiB safety limit.")
+                                if (total > 300L * 1024L * 1024L) {
+                                    throw IOException("Update archive exceeds the 300 MiB safety limit.")
                                 }
                                 output.write(buffer, 0, count)
                             }
@@ -287,7 +328,7 @@ internal object UpdateManager {
             } else {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(500).orEmpty()
                 connection.disconnect()
-                throw IOException("GitHub download failed (HTTP $status). ${detail.ifBlank { "Check the token and repository access." }}")
+                throw IOException("GitHub artifact download failed (HTTP $status). ${detail.ifBlank { "Check the token and Actions read permission." }}")
             }
         }
         throw IOException("GitHub download redirected too many times.")
