@@ -255,7 +255,11 @@ private fun LibraryEntryCard(entry: WindowsLibraryEntry, onRemove: () -> Unit) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(entry.displayName, fontWeight = FontWeight.SemiBold, maxLines = 2)
                 Text(
-                    "${entry.extension.uppercase()} · ${formatBytes(entry.sizeBytes)}",
+                    if (entry.extension == "exe" && entry.bitness > 0) {
+                        "${entry.bitness}-bit ${entry.architecture} · ${entry.subsystem} · ${formatBytes(entry.sizeBytes)}"
+                    } else {
+                        "${entry.extension.uppercase()} · ${formatBytes(entry.sizeBytes)}"
+                    },
                     color = Muted,
                     fontSize = 12.sp
                 )
