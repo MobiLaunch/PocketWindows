@@ -46,7 +46,7 @@ jobs:
       - name: Configure stable development signing key
         run: |
           mkdir -p "$HOME/.android"
-          base64 --decode android/ci/debug.keystore.b64 > "$HOME/.android/debug.keystore"
+          cat android/ci/debug.keystore.part1 android/ci/debug.keystore.part2 | base64 --decode > "$HOME/.android/debug.keystore"
           keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
 
       - name: Build x86-64 Windows smoke-test program
