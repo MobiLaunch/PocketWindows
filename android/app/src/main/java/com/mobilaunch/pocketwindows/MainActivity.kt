@@ -174,7 +174,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                 scope.launch {
                     try {
                         report = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            DeviceDiagnostics.collect(context)
+                            DeviceDiagnostics.collect(context, surfaceStatus)
                         }
                         status = "Diagnostics complete."
                     } catch (error: Exception) {
