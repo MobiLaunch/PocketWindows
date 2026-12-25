@@ -19,8 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  workflows: write
+  contents: read
 
 jobs:
   assemble:
@@ -79,24 +78,17 @@ jobs:
           }
           EOF
 
-      - name: Publish in-app development update
+      - name: Upload development update bundle
         if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: pocketwindows-dev-${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          name: PocketWindows development build ${{ github.run_number }}
-          body: |
-            Automated development channel.
-            Build: ${{ github.run_number }}
-            Commit: ${{ github.sha }}
-            This is a development build signed with the stable PocketWindows debug certificate.
-          prerelease: true
-          make_latest: false
-          files: |
+          name: pocketwindows-dev-update
+          path: |
             build/pocketwindows-dev.apk
             build/pocketwindows-update.json
             build/hello-win64.exe
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload Windows test program
         uses: actions/upload-artifact@v4
