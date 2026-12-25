@@ -24,16 +24,16 @@ internal object RuntimeCapabilityProbe {
         val socModel = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else "not exposed"
         return buildString {
             appendLine("Runtime capability discovery")
-            appendLine("Process is 64-bit: \${Process.is64Bit()}")
+            appendLine("Process is 64-bit: ${Process.is64Bit()}")
             appendLine("Runtime architecture: $architecture")
-            appendLine("Supported ABIs: \${Build.SUPPORTED_ABIS.joinToString()}")
+            appendLine("Supported ABIs: ${Build.SUPPORTED_ABIS.joinToString()}")
             appendLine("SoC model: $socModel")
             appendLine("Android virtualization framework advertised: $avf")
-            appendLine("KVM device node exists: \${kvm.exists()}")
-            appendLine("KVM device node readable by app: \${kvm.canRead()}")
-            appendLine("KVM device node writable by app: \${kvm.canWrite()}")
-            appendLine("CPU feature tokens readable: \${features.size}")
-            if (features.isNotEmpty()) appendLine("CPU features: \${features.joinToString()}")
+            appendLine("KVM device node exists: ${kvm.exists()}")
+            appendLine("KVM device node readable by app: ${kvm.canRead()}")
+            appendLine("KVM device node writable by app: ${kvm.canWrite()}")
+            appendLine("CPU feature tokens readable: ${features.size}")
+            if (features.isNotEmpty()) appendLine("CPU features: ${features.joinToString()}")
             appendLine("VM launchability: NOT ESTABLISHED by these checks")
             appendLine("AVF feature advertisement does not grant this app permission to create virtual machines.")
         }
