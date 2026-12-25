@@ -40,8 +40,23 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Build x86-64 Windows smoke-test program
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          mkdir -p build
+          x86_64-w64-mingw32-gcc -O2 -municode -mwindows samples/hello_win64.c -o build/hello-win64.exe
+
       - name: Assemble debug APK
         run: gradle -p android :app:assembleDebug
+
+      - name: Upload Windows test program
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketwindows-win64-test-app
+          path: build/hello-win64.exe
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
