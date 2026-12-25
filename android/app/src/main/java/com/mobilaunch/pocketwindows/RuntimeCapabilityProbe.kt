@@ -11,14 +11,23 @@ internal object RuntimeCapabilityProbe {
         val avf = context.packageManager.hasSystemFeature("android.software.virtualization_framework")
         val kvm = File("/dev/kvm")
         val cpuInfo = runCatching { File("/proc/cpuinfo").readText() }.getOrDefault("")
-        val featureLine = cpuInfo.lineSequence().firstOrNull { it.startsWith("Features") || it.startsWith("flags") }.orEmpty()
-        val features = featureLine.substringAfter(':', "").trim().split(Regex("\\s+")).filter { it.isNotBlank() }.distinct().sorted()
+        val featureLine = cpuInfo.lineSequence()
+            .firstOrNull { it.startsWith("Features") || it.startsWith("flags") }
+            .orEmpty()
+        val features = featureLine.substringAfter(':', "")
+            .trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+        val architecture = System.getProperty("os.arch") ?: "unknown"
+        val socModel = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else "not exposed"
         return buildString {
             appendLine("Runtime capability discovery")
             appendLine("Process is 64-bit: \${Process.is64Bit()}")
-            appendLine("Runtime architecture: \${System.getProperty("os.arch") ?: "unknown"}")
+            appendLine("Runtime architecture: $architecture")
             appendLine("Supported ABIs: \${Build.SUPPORTED_ABIS.joinToString()}")
-            appendLine("SoC model: \${if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else "not exposed"}")
+            appendLine("SoC model: $socModel")
             appendLine("Android virtualization framework advertised: $avf")
             appendLine("KVM device node exists: \${kvm.exists()}")
             appendLine("KVM device node readable by app: \${kvm.canRead()}")
