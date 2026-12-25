@@ -2,6 +2,7 @@ name: Android CI
 
 on:
   push:
+    branches: [main]
     paths:
       - "android/**"
       - "samples/**"
@@ -9,6 +10,7 @@ on:
   pull_request:
     paths:
       - "android/**"
+      - "samples/**"
       - ".github/workflows/android-ci.yml"
   workflow_dispatch:
 
@@ -73,11 +75,13 @@ jobs:
           EOF
 
       - name: Move development channel tag
+        if: github.event_name != 'pull_request'
         run: |
           git tag -f pocketwindows-dev "$GITHUB_SHA"
           git push origin refs/tags/pocketwindows-dev --force
 
       - name: Publish in-app development update
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: pocketwindows-dev
@@ -92,6 +96,7 @@ jobs:
           files: |
             build/pocketwindows-dev.apk
             build/pocketwindows-update.json
+            build/hello-win64.exe
 
       - name: Upload Windows test program
         uses: actions/upload-artifact@v4
