@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FileInputStream
 import java.util.UUID
 
 internal data class WindowsLibraryEntry(
@@ -96,6 +97,20 @@ internal object WindowsLibrary {
                 }
             }
             if (copied == 0L) throw IllegalArgumentException("The selected file is empty.")
+            val header = FileInputStream(destination).use { input ->
+                ByteArray(8).also { input.read(it) }
+            }
+            val validHeader = when (extension) {
+                "exe" -> header[0] == 'M'.code.toByte() && header[1] == 'Z'.code.toByte()
+                "msi" -> header.contentEquals(byteArrayOf(
+                    0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(),
+                    0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte()
+                ))
+                else -> false
+            }
+            if (!validHeader) {
+                throw IllegalArgumentException("The selected file does not have a valid Windows $extension file header.")
+            }
             val entry = WindowsLibraryEntry(
                 id = id,
                 displayName = displayName,
