@@ -223,8 +223,59 @@ internal object UpdateManager {
         openGitHub("https://api.github.com/repos/$OWNER/$REPO/releases/assets/$assetId", token, "application/octet-stream")
 
     private fun downloadAssetToFile(assetId: Long, token: String, destination: File) {
-        val bytes = downloadAssetBytes(assetId, token)
-        FileOutputStream(destination).use { it.write(bytes) }
+        var currentUrl = "https://api.github.com/repos/$OWNER/$REPO/releases/assets/$assetId"
+        var includeAuthorization = true
+        repeat(5) {
+            val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 20_000
+                readTimeout = 120_000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/octet-stream")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                if (includeAuthorization) setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("User-Agent", "PocketWindows-Dev-Updater")
+            }
+            val status = connection.responseCode
+            if (status in 200..299) {
+                val contentLength = connection.contentLengthLong
+                if (contentLength > 250L * 1024L * 1024L) {
+                    connection.disconnect()
+                    throw IOException("Update package exceeds the 250 MiB safety limit.")
+                }
+                try {
+                    connection.inputStream.use { input ->
+                        FileOutputStream(destination).use { output ->
+                            val buffer = ByteArray(128 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                if (total > 250L * 1024L * 1024L) {
+                                    throw IOException("Update package exceeds the 250 MiB safety limit.")
+                                }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+                return
+            }
+            if (status in 300..399) {
+                val redirect = connection.getHeaderField("Location") ?: throw IOException("GitHub returned an empty redirect.")
+                connection.disconnect()
+                currentUrl = redirect
+                includeAuthorization = false
+            } else {
+                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(500).orEmpty()
+                connection.disconnect()
+                throw IOException("GitHub download failed (HTTP $status). ${detail.ifBlank { "Check the token and repository access." }}")
+            }
+        }
+        throw IOException("GitHub download redirected too many times.")
     }
 
     private fun openGitHub(url: String, token: String, accept: String): ByteArray {
