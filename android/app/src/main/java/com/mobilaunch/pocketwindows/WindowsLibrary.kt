@@ -49,6 +49,7 @@ internal object WindowsLibrary {
         return loaded.sortedByDescending { it.importedAt }
     }
 
+    @Synchronized
     fun importDocument(context: Context, uri: Uri): WindowsLibraryEntry {
         val resolver = context.contentResolver
         val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
