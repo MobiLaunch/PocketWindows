@@ -424,6 +424,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
     var update by remember { mutableStateOf<UpdateCheck?>(null) }
     var stagedApk by remember { mutableStateOf<java.io.File?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var messageIsError by remember { mutableStateOf(false) }
 
     Column(
         modifier.fillMaxSize().padding(22.dp).verticalScroll(rememberScrollState()),
@@ -475,8 +476,10 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                     UpdateManager.saveToken(context, tokenInput.trim())
                     tokenInput = ""
                     tokenSaved = true
+                    messageIsError = false
                     message = "Token saved securely."
                 } catch (error: Exception) {
+                    messageIsError = true
                     message = error.message ?: "Could not save token."
                 }
             },
@@ -488,16 +491,19 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
             onClick = {
                 checking = true
                 message = null
+                messageIsError = false
                 scope.launch {
                     try {
                         update = UpdateManager.checkForUpdate(context)
                         stagedApk = null
+                        messageIsError = false
                         message = if (update!!.updateAvailable) {
                             "Build ${update!!.latest.versionName} is available."
                         } else {
                             "PocketWindows is up to date."
                         }
                     } catch (error: Exception) {
+                        messageIsError = true
                         message = error.message ?: "Update check failed."
                     } finally {
                         checking = false
@@ -530,6 +536,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                     enabled = !checking,
                     onClick = {
                         checking = true
+                        messageIsError = false
                         message = "Downloading and verifying APK…"
                         scope.launch {
                             try {
@@ -543,6 +550,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                                     message = "Allow PocketWindows to install updates, then return and tap Install verified update."
                                 }
                             } catch (error: Exception) {
+                                messageIsError = true
                                 message = error.message ?: "Update download failed."
                             } finally {
                                 checking = false
