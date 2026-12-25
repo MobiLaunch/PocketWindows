@@ -236,7 +236,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
             singleLine = true,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
         )
-        Text("Create a fine-grained token for MobiLaunch/PocketWindows with Contents: Read-only. It is encrypted using Android Keystore and sent only to api.github.com.", color = Color(0xFFADB4C8), fontSize = 11.sp, lineHeight = 16.sp)
+        Text("Create a fine-grained token for MobiLaunch/PocketWindows with Actions: Read-only. It is encrypted using Android Keystore and sent only to api.github.com.", color = Color(0xFFADB4C8), fontSize = 11.sp, lineHeight = 16.sp)
         OutlinedButton(
             onClick = {
                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")))
