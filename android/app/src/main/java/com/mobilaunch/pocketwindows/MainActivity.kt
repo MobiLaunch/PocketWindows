@@ -578,7 +578,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Install verified update") }
         }
-        message?.let { Text(it, color = Muted, fontSize = 12.sp, lineHeight = 17.sp) }
+        message?.let { Text(it, color = if (messageIsError) Color(0xFFFF9B9B) else Muted, fontSize = 12.sp, lineHeight = 17.sp) }
         Text(
             "Android always displays its own installation confirmation. PocketWindows never silently installs APKs.",
             color = Muted,
