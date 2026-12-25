@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object DeviceDiagnostics {
-    fun collect(context: Context): String {
+    fun collect(context: Context, surfaceTest: String? = null): String {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memory = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val display = context.resources.displayMetrics
@@ -41,6 +41,7 @@ internal object DeviceDiagnostics {
             put("systemFeatures", features)
             put("runtimeCapabilities", runtime)
             put("vulkanReport", vulkan)
+            put("vulkanSurfaceTest", surfaceTest ?: "NOT RUN (open Runtime and wait for the Vulkan presentation test).")
             put("privacyNote", "No serial number, account identifier, location, or installed-app list is included.")
         }.toString(2)
     }
