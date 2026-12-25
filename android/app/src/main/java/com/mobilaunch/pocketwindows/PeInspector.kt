@@ -33,7 +33,7 @@ internal object PeInspector {
     internal fun inspect(bytes: ByteArray): PeInfo? {
         if (bytes.size < 64 || bytes[0] != 0x4D.toByte() || bytes[1] != 0x5A.toByte()) return null
         val peOffset = readU32(bytes, 0x3C) ?: return null
-        if (peOffset < 64 || peOffset > MAX_HEADER_READ - 256) return null
+        if (peOffset < 64 || peOffset > (MAX_HEADER_READ - 256).toLong()) return null
         val pe = peOffset.toInt()
         if (pe + 24 > bytes.size) return null
         if (bytes[pe] != 0x50.toByte() || bytes[pe + 1] != 0x45.toByte() ||
