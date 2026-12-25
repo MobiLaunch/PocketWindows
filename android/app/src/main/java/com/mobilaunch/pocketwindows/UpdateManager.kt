@@ -143,7 +143,6 @@ internal object UpdateManager {
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
         val archive = File(directory, "pocketwindows-update.zip")
         val apk = File(directory, "pocketwindows-update.apk")
-        val manifestFile = File(directory, "pocketwindows-update.json")
         downloadArtifactToFile(manifest.artifactId, token, archive)
 
         var embeddedManifest: JSONObject? = null
@@ -163,7 +162,6 @@ internal object UpdateManager {
                                 if (total > 1024 * 1024) throw IOException("Update manifest exceeds the 1 MiB safety limit.")
                                 bytes.write(buffer, 0, count)
                             }
-                            manifestFile.writeBytes(bytes.toByteArray())
                             embeddedManifest = JSONObject(String(bytes.toByteArray(), Charsets.UTF_8))
                         }
                         "pocketwindows-dev.apk" -> {
@@ -192,17 +190,16 @@ internal object UpdateManager {
         val data = embeddedManifest ?: throw IOException("The update bundle is missing its manifest.")
         if (!apk.isFile) throw IOException("The update bundle is missing the APK.")
         if (data.optLong("versionCode") != manifest.versionCode ||
+            data.optString("versionName") != manifest.versionName ||
             data.optString("commit") != manifest.commit
         ) {
             apk.delete()
-            manifestFile.delete()
             throw IOException("Downloaded update metadata does not match the selected GitHub build.")
         }
         val expectedHash = data.optString("sha256").lowercase()
         if (!expectedHash.matches(Regex("[a-f0-9]{64}"))) {
             apk.delete()
-            manifestFile.delete()
-            throw IOException("The update manifest contains an invalid SHA-256 digest.")
+                throw IOException("The update manifest contains an invalid SHA-256 digest.")
         }
         val digest = MessageDigest.getInstance("SHA-256")
         val actual = apk.inputStream().use { input ->
@@ -295,7 +292,7 @@ internal object UpdateManager {
             val status = connection.responseCode
             if (status in 200..299) {
                 val contentLength = connection.contentLengthLong
-                if (contentLength > 250L * 1024L * 1024L) {
+                if (contentLength > 300L * 1024L * 1024L) {
                     connection.disconnect()
                     throw IOException("Update archive exceeds the 300 MiB safety limit.")
                 }
