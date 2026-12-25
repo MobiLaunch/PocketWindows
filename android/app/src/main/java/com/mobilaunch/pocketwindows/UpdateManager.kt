@@ -199,7 +199,7 @@ internal object UpdateManager {
         val expectedHash = data.optString("sha256").lowercase()
         if (!expectedHash.matches(Regex("[a-f0-9]{64}"))) {
             apk.delete()
-                throw IOException("The update manifest contains an invalid SHA-256 digest.")
+            throw IOException("The update manifest contains an invalid SHA-256 digest.")
         }
         val digest = MessageDigest.getInstance("SHA-256")
         val actual = apk.inputStream().use { input ->
@@ -211,7 +211,6 @@ internal object UpdateManager {
             }
             digest.digest().joinToString("") { "%02x".format(it) }
         }
-        manifestFile.delete()
         if (actual != expectedHash) {
             apk.delete()
             throw IOException("Update integrity check failed: SHA-256 did not match.")
