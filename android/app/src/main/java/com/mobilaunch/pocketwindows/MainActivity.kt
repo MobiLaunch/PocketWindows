@@ -1,6 +1,8 @@
 package com.mobilaunch.pocketwindows
 
 import android.os.Bundle
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -21,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -141,6 +144,18 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
     var report by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var surfaceStatus by remember { mutableStateOf("Waiting for Android surface…") }
+    var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+    var surfaceCallback by remember { mutableStateOf<SurfaceHolder.Callback?>(null) }
+    var surfaceTestStarted by remember { mutableStateOf(false) }
+
+    DisposableEffect(surfaceView, surfaceCallback) {
+        val view = surfaceView
+        val callback = surfaceCallback
+        onDispose {
+            if (view != null && callback != null) view.holder.removeCallback(callback)
+        }
+    }
 
     Column(
         modifier.fillMaxSize().padding(22.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -150,7 +165,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
         Text("Hardware discovery and runtime setup.", color = Color(0xFFADB4C8))
         RuntimeStatusCard()
         Text("Device diagnostics", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        Text("Collect the CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan details needed to select a compatible Windows runtime.", color = Color(0xFFADB4C8), fontSize = 13.sp)
+        Text("Collect CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan details.", color = Color(0xFFADB4C8), fontSize = 13.sp)
         Button(
             enabled = !running,
             onClick = {
@@ -186,6 +201,44 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             }
         }
         status?.let { Text(it, color = Mint, fontSize = 12.sp) }
+
+        Divider(color = Color(0xFF343B50))
+        Text("Vulkan presentation test", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text("Creates a real Android native window surface, selects a graphics/present queue, creates a swapchain, acquires an image, and submits a presentation. If the surface supports transfer-destination images, the test clears one frame before presenting.", color = Color(0xFFADB4C8), fontSize = 13.sp, lineHeight = 19.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AndroidView(
+                    factory = { viewContext ->
+                        SurfaceView(viewContext).also { view ->
+                            surfaceView = view
+                            val callback = object : SurfaceHolder.Callback {
+                                override fun surfaceCreated(holder: SurfaceHolder) {
+                                    if (surfaceTestStarted) return
+                                    surfaceTestStarted = true
+                                    surfaceStatus = "Testing native surface, swapchain, and presentation…"
+                                    scope.launch {
+                                        val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            runCatching { VulkanProbe.testSurface(holder.surface) }
+                                                .getOrElse { "Surface test failed: ${it.javaClass.simpleName}: ${it.message}" }
+                                        }
+                                        surfaceStatus = result
+                                    }
+                                }
+                                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                    surfaceTestStarted = false
+                                    surfaceStatus = "Surface destroyed. Reopen Runtime to run the test again."
+                                }
+                            }
+                            surfaceCallback = callback
+                            view.holder.addCallback(callback)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                )
+                Text(surfaceStatus, color = if (surfaceStatus.contains("passed", ignoreCase = true)) Mint else Color(0xFFFFD69B), fontSize = 12.sp, lineHeight = 17.sp)
+            }
+        }
         Text("Runtime components", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         ComponentRow("Wine", "Windows API compatibility · planned")
         ComponentRow("Box64", "x86-64 instruction translation · planned")
