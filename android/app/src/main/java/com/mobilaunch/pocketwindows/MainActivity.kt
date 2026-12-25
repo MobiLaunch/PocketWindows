@@ -18,8 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF10131C)
 private val Panel = Color(0xFF1B2030)
@@ -133,43 +136,56 @@ private fun InfoPill(label: String) {
 
 @Composable
 private fun RuntimeScreen(modifier: Modifier = Modifier) {
-    var probeReport by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var report by remember { mutableStateOf<String?>(null) }
+    var running by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
     Column(
         modifier.fillMaxSize().padding(22.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("Runtime", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text("The compatibility engine is not installed yet.", color = Color(0xFFADB4C8))
+        Text("Hardware discovery and runtime setup.", color = Color(0xFFADB4C8))
         RuntimeStatusCard()
-        Text("Pixel hardware check", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        Text("Before selecting a Windows graphics stack, PocketWindows needs to inspect the actual Vulkan device and driver exposed by Android.", color = Color(0xFFADB4C8), fontSize = 13.sp)
+        Text("Device diagnostics", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text("Collect the CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan details needed to select a compatible Windows runtime.", color = Color(0xFFADB4C8), fontSize = 13.sp)
         Button(
+            enabled = !running,
             onClick = {
-                probeReport = try {
-                    VulkanProbe.query()
-                } catch (error: Throwable) {
-                    "Probe failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}"
+                running = true
+                status = "Running hardware probes…"
+                scope.launch {
+                    report = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        DeviceDiagnostics.collect(context)
+                    }
+                    status = "Diagnostics complete."
+                    running = false
                 }
             },
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.Memory, null)
             Spacer(Modifier.width(8.dp))
-            Text("Run Vulkan hardware check")
+            Text(if (running) "Probing device…" else "Run full device diagnostics")
         }
-        probeReport?.let { result ->
+        if (report != null) {
+            OutlinedButton(onClick = { DeviceDiagnostics.share(context, report!!) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Share, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Share diagnostics report")
+            }
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("DEVICE REPORT", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                    Text(result, color = Color(0xFFE1E5F2), fontSize = 12.sp, lineHeight = 18.sp)
-                }
+                Text(report!!, Modifier.fillMaxWidth().padding(14.dp), color = Color(0xFFE1E5F2), fontSize = 11.sp, lineHeight = 16.sp)
             }
         }
-        Text("Planned components", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        ComponentRow("Wine", "Windows API compatibility")
-        ComponentRow("Box64", "x86-64 instruction translation")
-        ComponentRow("Graphics bridge", "Direct3D / Vulkan compatibility")
-        ComponentRow("Linux userspace", "Isolated ARM64 runtime environment")
+        status?.let { Text(it, color = Mint, fontSize = 12.sp) }
+        Text("Runtime components", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        ComponentRow("Wine", "Windows API compatibility · planned")
+        ComponentRow("Box64", "x86-64 instruction translation · planned")
+        ComponentRow("Graphics bridge", "Direct3D / Vulkan compatibility · hardware probe first")
+        ComponentRow("Linux userspace", "Isolated ARM64 runtime environment · planned")
     }
 }
 
@@ -188,12 +204,140 @@ private fun ComponentRow(name: String, detail: String) {
 
 @Composable
 private fun SettingsScreen(modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tokenInput by remember { mutableStateOf("") }
+    var tokenSaved by remember { mutableStateOf(UpdateManager.hasToken(context)) }
+    var checking by remember { mutableStateOf(false) }
+    var update by remember { mutableStateOf<UpdateCheck?>(null) }
+    var stagedApk by remember { mutableStateOf<java.io.File?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier.fillMaxSize().padding(22.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Text("Settings", fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Text("Device profile", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         ComponentRow("Google Pixel 10 Pro XL", "Target device · Tensor G5 · ARM64")
-        ComponentRow("Graphics backend", "Automatic selection · Not configured")
+        ComponentRow("Graphics backend", "Select after the Vulkan hardware report")
         ComponentRow("Input profiles", "Touch, mouse, keyboard, and controllers")
-        Text("Hardware detection and runtime configuration will arrive in a later milestone.", color = Color(0xFFADB4C8), fontSize = 13.sp)
+
+        Divider(color = Color(0xFF343B50))
+        Text("Development updater", fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
+        Text("PocketWindows checks the private GitHub development channel, verifies the APK hash and signing certificate, then asks Android to install it.", color = Color(0xFFADB4C8), fontSize = 13.sp, lineHeight = 19.sp)
+        Text(if (tokenSaved) "GitHub access token saved securely on this device." else "Connect a read-only GitHub token to access private development builds.", color = if (tokenSaved) Mint else Color(0xFFFFD69B), fontSize = 12.sp)
+        OutlinedTextField(
+            value = tokenInput,
+            onValueChange = { tokenInput = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("GitHub personal access token") },
+            placeholder = { Text("github_pat_…") },
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+        )
+        Text("Create a fine-grained token for MobiLaunch/PocketWindows with Contents: Read-only. It is encrypted using Android Keystore and sent only to api.github.com.", color = Color(0xFFADB4C8), fontSize = 11.sp, lineHeight = 16.sp)
+        OutlinedButton(
+            onClick = {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")))
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Create GitHub read-only token") }
+        Button(
+            enabled = tokenInput.isNotBlank(),
+            onClick = {
+                try {
+                    UpdateManager.saveToken(context, tokenInput.trim())
+                    tokenInput = ""
+                    tokenSaved = true
+                    message = "GitHub token encrypted and saved."
+                } catch (error: Exception) {
+                    message = error.message ?: "Could not save token."
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Save token securely") }
+        OutlinedButton(
+            enabled = tokenSaved && !checking,
+            onClick = {
+                checking = true
+                message = "Checking development channel…"
+                scope.launch {
+                    try {
+                        update = UpdateManager.checkForUpdate(context)
+                        stagedApk = null
+                        message = if (update!!.updateAvailable) {
+                            "Build ${update!!.latest.versionName} is available."
+                        } else {
+                            "PocketWindows is up to date."
+                        }
+                    } catch (error: Exception) {
+                        message = error.message ?: "Update check failed."
+                    } finally {
+                        checking = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Refresh, null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (checking) "Checking…" else "Check for updates")
+        }
+        update?.let { result ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("DEVELOPMENT CHANNEL", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                    Text("Latest: ${result.latest.versionName}", fontWeight = FontWeight.SemiBold)
+                    Text("Commit: ${result.latest.commit.take(12)}", color = Color(0xFFADB4C8), fontSize = 11.sp)
+                    Text(if (result.updateAvailable) "An update is ready to download." else "You already have this build or a newer one.", color = Color(0xFFADB4C8), fontSize = 12.sp)
+                }
+            }
+            if (result.updateAvailable) {
+                Button(
+                    enabled = !checking,
+                    onClick = {
+                        checking = true
+                        message = "Downloading and verifying APK…"
+                        scope.launch {
+                            try {
+                                val apk = UpdateManager.downloadAndVerify(context, result.latest)
+                                stagedApk = apk
+                                if (UpdateManager.canInstallPackages(context)) {
+                                    UpdateManager.launchInstaller(context, apk)
+                                    message = "Verified. Android package installer opened."
+                                } else {
+                                    UpdateManager.openInstallPermissionSettings(context)
+                                    message = "Allow PocketWindows to install updates, return here, then tap Install verified update."
+                                }
+                            } catch (error: Exception) {
+                                message = error.message ?: "Update download failed."
+                            } finally {
+                                checking = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Download, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Download and verify update")
+                }
+            }
+        }
+        if (stagedApk != null) {
+            Button(
+                onClick = {
+                    if (UpdateManager.canInstallPackages(context)) {
+                        UpdateManager.launchInstaller(context, stagedApk!!)
+                    } else {
+                        UpdateManager.openInstallPermissionSettings(context)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Install verified update") }
+        }
+        message?.let { Text(it, color = Mint, fontSize = 12.sp, lineHeight = 17.sp) }
+        Text("Android will always show its own installation confirmation. PocketWindows never silently installs APKs.", color = Color(0xFFADB4C8), fontSize = 11.sp, lineHeight = 16.sp)
     }
 }
