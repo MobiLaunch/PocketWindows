@@ -164,7 +164,7 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
             lineHeight = 17.sp
         )
 
-        message?.let { Text(it, color = Mint, fontSize = 12.sp) }
+        message?.let { Text(it, color = if (it.startsWith("Imported") || it.startsWith("Removed") || it.startsWith("Token saved") || it.startsWith("PocketWindows is up to date") || it.startsWith("Verified")) Mint else Color(0xFFFF9B9B), fontSize = 12.sp) }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Imported files", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
@@ -303,7 +303,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Windows execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text(
-                    "The Android host and graphics presentation path are working. The Wine and x86-64 translation runtime is not integrated yet, so imported Windows files cannot be launched in this build.",
+                    "Device diagnostics and a live Vulkan presentation test are available. The Wine and x86-64 translation runtime is not integrated yet, so imported Windows files cannot be launched in this build.",
                     color = Muted,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
