@@ -65,3 +65,28 @@ The Winlator WB64 repository's current source snapshot is useful as a design ref
 8. Only then test WineD3D and DXVK separately on the PowerVR device.
 
 Do not assume root access, app access to /dev/kvm, or Android Virtualization Framework privileges. Do not bundle proprietary game files, Windows system files, or unlicensed redistributables.
+
+## Pixel 10 Pro XL target profile (app 0.2.54)
+
+The current device report is recorded in `docs/DEVICE_PROFILE_PIXEL_10_PRO_XL.md`. Treat these as measured target facts, not generic assumptions:
+
+- Android 17 / API 37; only `arm64-v8a` is supported.
+- Tensor G5; 8 CPU cores; 64-bit AArch64 process.
+- 16 GB physical RAM; this sample reported approximately 6.0 GiB available. Runtime allocations must remain adaptive and must not reserve all reported free memory.
+- Approximately 152.6 GiB available internal storage in this sample. Rootfs installation should still check app-private quota and reserve space for updates.
+- PowerVR D-Series DXT-48-1536 MC1, Vulkan 1.4.344, vendor ID `0x1010`, device ID `0x71061212`.
+- One graphics/compute/transfer queue family with two queues.
+- Vulkan surface/swapchain/presentation has passed on-device.
+- Optimal-tiling BC1 sampling is supported, but BC1 color-attachment and blit-destination support are not; the queried `BC` core feature is false. Do not equate this with universal BC texture support.
+- Android reports low-latency/pro audio features and OpenGL ES 3.2. These are capabilities, not proof of a working Wine audio or GL bridge.
+- `/dev/kvm` exists but is neither readable nor writable by the app. AVF is advertised, but VM launchability remains unestablished.
+
+### Runtime implications
+
+1. Ship ARM64-only host components for the first target; do not bundle x86 Android host binaries.
+2. Detect and log runtime CPU features at launch, but select Box64 builds by tested compatibility, not by assuming every advertised ARM extension is usable.
+3. Keep rootfs and runtime downloads resumable, integrity-checked, versioned, and replaceable without deleting the user's imported Windows files.
+4. Start with a modest memory budget and expose real measured process/RSS usage. Do not present the Vulkan heap size as available app RAM.
+5. Make the first guest display path CPU/2D-oriented. Validate PowerVR Vulkan guest rendering independently before enabling DXVK/VKD3D or promising 3D acceleration.
+6. Add a graphics capability probe for exact Vulkan extensions, image formats, external-memory/semaphore support, and memory-budget support before selecting any translation backend.
+7. Keep VM/KVM/AVF out of the execution plan unless a separately verified, app-accessible API is demonstrated.
