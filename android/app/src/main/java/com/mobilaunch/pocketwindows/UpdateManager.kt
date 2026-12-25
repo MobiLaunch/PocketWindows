@@ -42,7 +42,7 @@ internal data class UpdateCheck(
 internal object UpdateManager {
     private const val OWNER = "MobiLaunch"
     private const val REPO = "PocketWindows"
-    private const val CHANNEL_TAG = "pocketwindows-dev"
+    private const val CHANNEL_PREFIX = "pocketwindows-dev-"
     private const val KEY_ALIAS = "pocketwindows.update.token"
     private const val PREFS = "pocketwindows_secure"
     private const val TOKEN_KEY = "github_pat"
@@ -98,10 +98,25 @@ internal object UpdateManager {
 
     suspend fun checkForUpdate(context: Context): UpdateCheck = withContext(Dispatchers.IO) {
         val token = loadToken(context) ?: throw IOException("Add a GitHub read-only token first.")
-        val release = githubJson(
-            "https://api.github.com/repos/$OWNER/$REPO/releases/tags/$CHANNEL_TAG",
-            token
+        val releases = org.json.JSONArray(
+            String(
+                openGitHub(
+                    "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=100",
+                    token,
+                    "application/vnd.github+json"
+                ),
+                Charsets.UTF_8
+            )
         )
+        val release = (0 until releases.length())
+            .map { releases.getJSONObject(it) }
+            .filter {
+                it.optBoolean("prerelease") &&
+                    it.optString("tag_name").startsWith(CHANNEL_PREFIX)
+            }
+            .maxByOrNull {
+                it.optString("tag_name").removePrefix(CHANNEL_PREFIX).toLongOrNull() ?: 0L
+            } ?: throw IOException("No PocketWindows development release has been published yet.")
         val assets = release.getJSONArray("assets")
         var manifestAssetId: Long? = null
         for (index in 0 until assets.length()) {
