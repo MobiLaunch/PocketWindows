@@ -132,14 +132,42 @@ private fun InfoPill(label: String) {
 
 @Composable
 private fun RuntimeScreen(modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    var probeReport by remember { mutableStateOf<String?>(null) }
+    Column(
+        modifier.fillMaxSize().padding(22.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         Text("Runtime", fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Text("The compatibility engine is not installed yet.", color = Color(0xFFADB4C8))
         RuntimeStatusCard()
+        Text("Pixel hardware check", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text("Before selecting a Windows graphics stack, PocketWindows needs to inspect the actual Vulkan device and driver exposed by Android.", color = Color(0xFFADB4C8), fontSize = 13.sp)
+        Button(
+            onClick = {
+                probeReport = try {
+                    VulkanProbe.query()
+                } catch (error: Throwable) {
+                    "Probe failed: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}"
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Speed, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Run Vulkan hardware check")
+        }
+        probeReport?.let { result ->
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("DEVICE REPORT", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    Text(result, color = Color(0xFFE1E5F2), fontSize = 12.sp, lineHeight = 18.sp)
+                }
+            }
+        }
         Text("Planned components", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         ComponentRow("Wine", "Windows API compatibility")
         ComponentRow("Box64", "x86-64 instruction translation")
-        ComponentRow("Graphics bridge", "DirectX / Vulkan compatibility")
+        ComponentRow("Graphics bridge", "Direct3D / Vulkan compatibility")
         ComponentRow("Linux userspace", "Isolated ARM64 runtime environment")
     }
 }
