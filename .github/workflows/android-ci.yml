@@ -78,17 +78,12 @@ jobs:
           }
           EOF
 
-      - name: Move development channel tag
-        if: github.event_name != 'pull_request'
-        run: |
-          git tag -f pocketwindows-dev "$GITHUB_SHA"
-          git push origin refs/tags/pocketwindows-dev --force
-
       - name: Publish in-app development update
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: pocketwindows-dev
+          tag_name: pocketwindows-dev-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
           name: PocketWindows development build ${{ github.run_number }}
           body: |
             Automated development channel.
