@@ -238,8 +238,10 @@ Java_com_mobilaunch_pocketwindows_VulkanProbe_testSurface(JNIEnv* env, jobject, 
     }
     VkExtent2D extent = caps.currentExtent;
     if (extent.width == UINT32_MAX) {
-        extent.width = std::max(caps.minImageExtent.width, std::min(ANativeWindow_getWidth(window), caps.maxImageExtent.width));
-        extent.height = std::max(caps.minImageExtent.height, std::min(ANativeWindow_getHeight(window), caps.maxImageExtent.height));
+        const uint32_t windowWidth = static_cast<uint32_t>(std::max(0, ANativeWindow_getWidth(window)));
+        const uint32_t windowHeight = static_cast<uint32_t>(std::max(0, ANativeWindow_getHeight(window)));
+        extent.width = std::max(caps.minImageExtent.width, std::min(windowWidth, caps.maxImageExtent.width));
+        extent.height = std::max(caps.minImageExtent.height, std::min(windowHeight, caps.maxImageExtent.height));
     }
     if (extent.width == 0 || extent.height == 0) {
         cleanup();
