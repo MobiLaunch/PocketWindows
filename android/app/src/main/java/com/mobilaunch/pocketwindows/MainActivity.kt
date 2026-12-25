@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -152,7 +153,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.Speed, null)
+            Icon(Icons.Rounded.Memory, null)
             Spacer(Modifier.width(8.dp))
             Text("Run Vulkan hardware check")
         }
