@@ -20,10 +20,10 @@ internal object DeviceDiagnostics {
             (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus
         } else -1
         val vulkan = try { VulkanProbe.query() } catch (error: Throwable) {
-            "Vulkan probe failed: \${error.javaClass.simpleName}: \${error.message}"
+            "Vulkan probe failed: ${error.javaClass.simpleName}: ${error.message}"
         }
         val runtime = runCatching { RuntimeCapabilityProbe.collect(context) }
-            .getOrElse { "Runtime capability probe failed: \${it.javaClass.simpleName}: \${it.message}" }
+            .getOrElse { "Runtime capability probe failed: ${it.javaClass.simpleName}: ${it.message}" }
         return JSONObject().apply {
             put("app", JSONObject().put("package", context.packageName)
                 .put("versionName", context.packageManager.getPackageInfo(context.packageName, 0).versionName))
