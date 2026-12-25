@@ -1,44 +1,43 @@
 # PocketWindows
 
-A native Android Windows-application compatibility platform, with gaming as the priority.
+A native Android host for Windows application compatibility, with PC gaming as a long-term goal.
 
-**Target:** Google Pixel 10 Pro XL (Tensor G5, ARM64).
+## Current application features
 
-> Early foundation only. The Android shell is a UI prototype; no Windows runtime is bundled or functional yet.
+- Import Windows `.exe` and `.msi` files through Android's document picker.
+- Copy imported files into app-private storage; no broad storage permission is requested.
+- Persist the library across app restarts and remove imported files from the library.
+- Collect device, ABI, memory, storage, thermal, OpenGL ES, and Vulkan diagnostics.
+- Run a real Android Vulkan surface / swapchain / acquire / clear / present smoke test.
+- Check and install signed development APK updates through Android's package installer.
 
-## Goals
-- Run compatible Windows x86/x64 applications locally on Android.
-- Prioritize PC games while supporting desktop applications.
-- Manage isolated containers and per-app configurations.
-- Provide touch, mouse, keyboard, and controller input.
-- Expose graphics, resolution, performance, and diagnostics settings.
+**Important:** importing a Windows file does not execute it. Wine and x86-64 translation are not yet integrated, so Windows application launch is not available in this build.
 
 ## Architecture
-- `android/`: Kotlin + Jetpack Compose application.
-- `runtime/`: Wine, CPU translation, graphics, and root filesystem integration.
+
+- `android/`: Kotlin + Jetpack Compose application and native Vulkan probe.
+- `runtime/`: Wine, CPU translation, graphics, and root filesystem integration work.
 - `profiles/`: device and application profiles.
-- `docs/`: architecture and validation records.
+- `docs/`: architecture and device validation records.
 
-## Technical constraints
-Android is ARM64. Windows x86/x64 apps need CPU translation, a compatible Wine build, and a working graphics translation path. Tensor G5 is not an Adreno GPU; Qualcomm Turnip must not be assumed compatible. Driver selection requires device-level Vulkan and rendering tests.
+## Device validation
 
-PocketWindows does not install a licensed copy of Windows. Wine supplies Windows API compatibility. Users supply legally obtained installers and licenses.
+The Pixel 10 Pro XL development device has passed the Vulkan Android surface test. The test created a swapchain, acquired an image, cleared a frame, and presented it successfully. See [device validation](docs/DEVICE_VALIDATION.md).
+
+The device uses Tensor G5 and an Imagination PowerVR D-Series GPU. Qualcomm Turnip / Adreno assumptions must not be applied to this device.
+
+## Runtime direction
+
+The runtime investigation is focused on an Android-compatible ARM64 userspace, Wine, and x86-64 translation. Android's privileged virtualization APIs and inaccessible app-level `/dev/kvm` are not assumed to be available to ordinary app installs. See [runtime integration notes](runtime/README.md).
 
 ## Build
-Open `android/` in Android Studio, install the Android SDK required by the Gradle configuration, and run the `app` configuration.
 
-The initial app is a UI foundation only; it does not launch EXE files.
-
-## Milestones
-1. Build and validate the native Android shell.
-2. Inventory Pixel 10 Pro XL ABI, Vulkan capabilities, Android restrictions, and thermals.
-3. Select and validate an Android-compatible Wine + x86-64 translation stack.
-4. Launch a minimal Windows test executable.
-5. Validate graphics translation and begin game testing, starting with The Sims 4.
+Open `android/` in Android Studio, install the Android SDK required by the Gradle configuration, and run the `app` configuration. CI builds the arm64-v8a debug APK and a small x86-64 Windows smoke-test executable.
 
 ## Engineering rules
-- Verify compatibility against upstream documentation and reproducible tests.
+
+- Verify compatibility against upstream documentation and reproducible device tests.
 - Pin third-party components and preserve license notices.
-- Never mark a feature working before it passes a test.
-- Keep UI independent of runtime implementation.
-- Integrate incrementally.
+- Never represent an unimplemented feature as available.
+- Keep the Android UI independent of Wine, Box64, and graphics-driver internals.
+- Do not bundle proprietary game files, Windows system files, or unlicensed redistributables.

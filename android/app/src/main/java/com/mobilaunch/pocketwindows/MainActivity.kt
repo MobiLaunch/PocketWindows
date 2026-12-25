@@ -5,12 +5,16 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -20,10 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -31,15 +35,20 @@ private val Ink = Color(0xFF10131C)
 private val Panel = Color(0xFF1B2030)
 private val Mint = Color(0xFF9CF5D2)
 private val Lavender = Color(0xFFB9B5FF)
+private val Muted = Color(0xFFADB4C8)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
-                primary = Mint, secondary = Lavender, background = Ink,
-                surface = Panel, onPrimary = Ink,
-                onBackground = Color(0xFFF3F4FA), onSurface = Color(0xFFF3F4FA)
+                primary = Mint,
+                secondary = Lavender,
+                background = Ink,
+                surface = Panel,
+                onPrimary = Ink,
+                onBackground = Color(0xFFF3F4FA),
+                onSurface = Color(0xFFF3F4FA)
             )) { PocketWindowsApp() }
         }
     }
@@ -52,9 +61,24 @@ private fun PocketWindowsApp() {
         containerColor = Ink,
         bottomBar = {
             NavigationBar(containerColor = Panel) {
-                NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Rounded.Apps, null) }, label = { Text("Library") })
-                NavigationBarItem(tab == 1, { tab = 1 }, icon = { Icon(Icons.Rounded.Memory, null) }, label = { Text("Runtime") })
-                NavigationBarItem(tab == 2, { tab = 2 }, icon = { Icon(Icons.Rounded.Settings, null) }, label = { Text("Settings") })
+                NavigationBarItem(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    icon = { Icon(Icons.Rounded.Apps, contentDescription = null) },
+                    label = { Text("Library") }
+                )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    icon = { Icon(Icons.Rounded.Memory, contentDescription = null) },
+                    label = { Text("Runtime") }
+                )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                    label = { Text("Settings") }
+                )
             }
         }
     ) { padding ->
@@ -68,73 +92,186 @@ private fun PocketWindowsApp() {
 
 @Composable
 private fun LibraryScreen(modifier: Modifier = Modifier) {
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("POCKETWINDOWS", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Text("Your PC library.", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text("Windows apps, reimagined for Android.", color = Color(0xFFADB4C8))
-            }
-        }
-        item { RuntimeStatusCard() }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Your library", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text("0 apps", color = Color(0xFFADB4C8), fontSize = 13.sp)
-            }
-        }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(26.dp)) {
-                Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(64.dp).background(Brush.linearGradient(listOf(Mint.copy(alpha = .22f), Lavender.copy(alpha = .22f))), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Gamepad, null, tint = Mint, modifier = Modifier.size(30.dp))
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var entries by remember { mutableStateOf(WindowsLibrary.entries(context)) }
+    var importing by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var pendingRemoval by remember { mutableStateOf<WindowsLibraryEntry?>(null) }
+
+    val importPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            importing = true
+            message = null
+            scope.launch {
+                try {
+                    val entry = withContext(Dispatchers.IO) {
+                        WindowsLibrary.importDocument(context, uri)
                     }
-                    Text("Nothing installed yet", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Windows games and applications will appear here when the compatibility runtime is ready.", color = Color(0xFFADB4C8), lineHeight = 20.sp)
-                    Button(onClick = {}, enabled = false) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add Windows app") }
-                    Text("INSTALLER SUPPORT COMING LATER", color = Lavender, fontSize = 10.sp, letterSpacing = 1.2.sp)
+                    entries = withContext(Dispatchers.IO) { WindowsLibrary.entries(context) }
+                    message = "Imported ${entry.displayName}"
+                } catch (error: Exception) {
+                    message = error.message ?: "The selected file could not be imported."
+                } finally {
+                    importing = false
                 }
             }
         }
-        item {
-            Text("FIRST COMPATIBILITY TARGET", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
-                Row(Modifier.fillMaxWidth().padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(46.dp).background(Color(0xFF6C5B8F), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Gamepad, null, tint = Color.White) }
-                    Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                        Text("The Sims 4", fontWeight = FontWeight.SemiBold)
-                        Text("Compatibility target · Not yet tested", color = Color(0xFFADB4C8), fontSize = 12.sp)
+    }
+
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                "POCKETWINDOWS",
+                color = Mint,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp
+            )
+            Text("Your Windows library.", fontSize = 29.sp, fontWeight = FontWeight.Bold)
+            Text("Keep your Windows installers and apps together.", color = Muted)
+        }
+
+        Button(
+            onClick = {
+                importPicker.launch(arrayOf(
+                    "application/x-msdownload",
+                    "application/vnd.microsoft.portable-executable",
+                    "application/x-msi",
+                    "application/octet-stream",
+                    "*/*"
+                ))
+            },
+            enabled = !importing,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            contentPadding = PaddingValues(vertical = 15.dp)
+        ) {
+            Icon(if (importing) Icons.Rounded.HourglassTop else Icons.Rounded.Add, null)
+            Spacer(Modifier.width(9.dp))
+            Text(if (importing) "Importing file…" else "Import Windows file")
+        }
+
+        Text(
+            "EXE and MSI files are copied into PocketWindows private storage. Importing does not execute or install them.",
+            color = Muted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+
+        message?.let { Text(it, color = if (it.startsWith("Imported") || it.startsWith("Removed") || it.startsWith("Token saved") || it.startsWith("PocketWindows is up to date") || it.startsWith("Verified")) Mint else Color(0xFFFF9B9B), fontSize = 12.sp) }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Imported files", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            if (entries.isNotEmpty()) {
+                Text(entries.size.toString(), color = Muted, fontSize = 13.sp)
+            }
+        }
+
+        if (entries.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        Modifier.size(76.dp).background(
+                            Brush.linearGradient(listOf(Mint.copy(alpha = .20f), Lavender.copy(alpha = .20f))),
+                            CircleShape
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, null, tint = Mint, modifier = Modifier.size(34.dp))
                     }
-                    Icon(Icons.Rounded.ArrowForward, null, tint = Lavender)
+                    Text("Your library is empty", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Import a Windows EXE or MSI to add it here.",
+                        color = Muted,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 12.dp)
+            ) {
+                items(entries, key = { it.id }) { entry ->
+                    LibraryEntryCard(entry = entry, onRemove = { pendingRemoval = entry })
                 }
             }
         }
-        item { Text("PocketWindows Alpha 0.1 · UI foundation", color = Color(0xFF777F95), fontSize = 11.sp) }
+    }
+
+    pendingRemoval?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoval = null },
+            title = { Text("Remove file?") },
+            text = { Text("${entry.displayName} will be deleted from PocketWindows storage.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { WindowsLibrary.remove(context, entry) }
+                        entries = withContext(Dispatchers.IO) { WindowsLibrary.entries(context) }
+                        pendingRemoval = null
+                        message = "Removed ${entry.displayName}"
+                    }
+                }) { Text("Remove", color = Color(0xFFFF9B9B)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoval = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
 @Composable
-private fun RuntimeStatusCard() {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(9.dp).background(Color(0xFFFFC66E), CircleShape))
-                Text("  Runtime not installed", color = Color(0xFFFFD69B), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Spacer(Modifier.weight(1f))
-                Text("ALPHA", color = Lavender, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+private fun LibraryEntryCard(entry: WindowsLibraryEntry, onRemove: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 15.dp, top = 13.dp, bottom = 13.dp, end = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(44.dp).background(Color(0xFF292F43), RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (entry.extension == "msi") Icons.Rounded.InstallDesktop else Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = Mint
+                )
             }
-            Text("The foundation is taking shape.", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("This is the native launcher shell. Wine, CPU translation, and graphics components will be integrated after device validation.", color = Color(0xFFADB4C8), lineHeight = 19.sp, fontSize = 13.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { InfoPill("ARM64"); InfoPill("Tensor G5 target"); InfoPill("Vulkan TBD") }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(entry.displayName, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                Text(
+                    "${entry.extension.uppercase()} · ${formatBytes(entry.sizeBytes)}",
+                    color = Muted,
+                    fontSize = 12.sp
+                )
+            }
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove file", tint = Muted)
+            }
         }
     }
 }
 
-@Composable
-private fun InfoPill(label: String) {
-    Surface(color = Color(0xFF292F43), shape = CircleShape) {
-        Text(label, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = Color(0xFFD5D9EA), fontSize = 10.sp)
-    }
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L * 1024L -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+    bytes >= 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format("%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
 }
 
 @Composable
@@ -143,8 +280,8 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var surfaceStatus by remember { mutableStateOf("Waiting for Android surface…") }
+    var diagnosticsError by remember { mutableStateOf<String?>(null) }
+    var surfaceStatus by remember { mutableStateOf("Waiting for the Android window surface…") }
     var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
     var surfaceCallback by remember { mutableStateOf<SurfaceHolder.Callback?>(null) }
     var surfaceTestStarted by remember { mutableStateOf(false) }
@@ -158,27 +295,41 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier.fillMaxSize().padding(22.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        modifier.fillMaxSize().padding(22.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("Runtime", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text("Hardware discovery and runtime setup.", color = Color(0xFFADB4C8))
-        RuntimeStatusCard()
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Windows execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Text(
+                    "Device diagnostics and a live Vulkan presentation test are available. The Wine and x86-64 translation runtime is not integrated yet, so imported Windows files cannot be launched in this build.",
+                    color = Muted,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            }
+        }
+
         Text("Device diagnostics", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        Text("Collect CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan details.", color = Color(0xFFADB4C8), fontSize = 13.sp)
+        Text(
+            "Collect the current device's CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan information.",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
         Button(
             enabled = !running,
             onClick = {
                 running = true
-                status = "Running hardware probes…"
+                diagnosticsError = null
                 scope.launch {
                     try {
-                        report = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        report = withContext(Dispatchers.IO) {
                             DeviceDiagnostics.collect(context, surfaceStatus)
                         }
-                        status = "Diagnostics complete."
                     } catch (error: Exception) {
-                        status = "Diagnostics failed: ${error.message ?: error.javaClass.simpleName}"
+                        diagnosticsError = error.message ?: error.javaClass.simpleName
                     } finally {
                         running = false
                     }
@@ -188,23 +339,37 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.Rounded.Memory, null)
             Spacer(Modifier.width(8.dp))
-            Text(if (running) "Probing device…" else "Run full device diagnostics")
+            Text(if (running) "Collecting…" else "Collect device diagnostics")
         }
+        diagnosticsError?.let { Text("Diagnostics failed: $it", color = Color(0xFFFF9B9B), fontSize = 12.sp) }
         if (report != null) {
-            OutlinedButton(onClick = { DeviceDiagnostics.share(context, report!!) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { DeviceDiagnostics.share(context, report!!) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Icon(Icons.Rounded.Share, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Share diagnostics report")
+                Text("Share diagnostics")
             }
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-                Text(report!!, Modifier.fillMaxWidth().padding(14.dp), color = Color(0xFFE1E5F2), fontSize = 11.sp, lineHeight = 16.sp)
+                Text(
+                    report!!,
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    color = Color(0xFFE1E5F2),
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
             }
         }
-        status?.let { Text(it, color = Mint, fontSize = 12.sp) }
 
-        Divider(color = Color(0xFF343B50))
-        Text("Vulkan presentation test", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        Text("Creates a real Android native window surface, selects a graphics/present queue, creates a swapchain, acquires an image, and submits a presentation. If the surface supports transfer-destination images, the test clears one frame before presenting.", color = Color(0xFFADB4C8), fontSize = 13.sp, lineHeight = 19.sp)
+        HorizontalDivider(color = Color(0xFF343B50))
+        Text("Vulkan presentation", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(
+            "A live native-window test creates a swapchain, acquires an image, clears a frame when supported, and presents it.",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AndroidView(
@@ -215,19 +380,21 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                                 override fun surfaceCreated(holder: SurfaceHolder) {
                                     if (surfaceTestStarted) return
                                     surfaceTestStarted = true
-                                    surfaceStatus = "Testing native surface, swapchain, and presentation…"
+                                    surfaceStatus = "Testing surface and presentation…"
                                     scope.launch {
-                                        val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        val result = withContext(Dispatchers.IO) {
                                             runCatching { VulkanProbe.testSurface(holder.surface) }
                                                 .getOrElse { "Surface test failed: ${it.javaClass.simpleName}: ${it.message}" }
                                         }
                                         surfaceStatus = result
                                     }
                                 }
+
                                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
                                 override fun surfaceDestroyed(holder: SurfaceHolder) {
                                     surfaceTestStarted = false
-                                    surfaceStatus = "Surface destroyed. Reopen Runtime to run the test again."
+                                    surfaceStatus = "Surface closed. Reopen Runtime to test again."
                                 }
                             }
                             surfaceCallback = callback
@@ -236,25 +403,12 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                     },
                     modifier = Modifier.fillMaxWidth().height(180.dp)
                 )
-                Text(surfaceStatus, color = if (surfaceStatus.contains("passed", ignoreCase = true)) Mint else Color(0xFFFFD69B), fontSize = 12.sp, lineHeight = 17.sp)
-            }
-        }
-        Text("Runtime components", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        ComponentRow("Wine", "Windows API compatibility · planned")
-        ComponentRow("Box64", "x86-64 instruction translation · planned")
-        ComponentRow("Graphics bridge", "Direct3D / Vulkan compatibility · hardware probe first")
-        ComponentRow("Linux userspace", "Isolated ARM64 runtime environment · planned")
-    }
-}
-
-@Composable
-private fun ComponentRow(name: String, detail: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Memory, null, tint = Mint)
-            Column(Modifier.padding(start = 12.dp)) {
-                Text(name, fontWeight = FontWeight.SemiBold)
-                Text(detail, color = Color(0xFFADB4C8), fontSize = 12.sp)
+                Text(
+                    surfaceStatus,
+                    color = if (surfaceStatus.contains("passed", ignoreCase = true)) Mint else Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
             }
         }
     }
@@ -270,21 +424,26 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
     var update by remember { mutableStateOf<UpdateCheck?>(null) }
     var stagedApk by remember { mutableStateOf<java.io.File?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var messageIsError by remember { mutableStateOf(false) }
 
     Column(
-        modifier.fillMaxSize().padding(22.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        modifier.fillMaxSize().padding(22.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Settings", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Text("Device profile", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-        ComponentRow("Google Pixel 10 Pro XL", "Target device · Tensor G5 · ARM64")
-        ComponentRow("Graphics backend", "Select after the Vulkan hardware report")
-        ComponentRow("Input profiles", "Touch, mouse, keyboard, and controllers")
-
-        Divider(color = Color(0xFF343B50))
-        Text("Development updater", fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
-        Text("PocketWindows checks the private GitHub development channel, verifies the APK hash and signing certificate, then asks Android to install it.", color = Color(0xFFADB4C8), fontSize = 13.sp, lineHeight = 19.sp)
-        Text(if (tokenSaved) "GitHub access token saved securely on this device." else "Connect a read-only GitHub token to access private development builds.", color = if (tokenSaved) Mint else Color(0xFFFFD69B), fontSize = 12.sp)
+        Text("Development updates", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
+        Text(
+            "Check the private GitHub development channel. PocketWindows verifies the APK hash and signing certificate before asking Android to install an update.",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+        Text(
+            if (tokenSaved) "A GitHub read-only token is saved on this device."
+            else "Add a GitHub read-only token to access private development builds.",
+            color = Muted,
+            fontSize = 12.sp
+        )
         OutlinedTextField(
             value = tokenInput,
             onValueChange = { tokenInput = it },
@@ -294,13 +453,22 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
             singleLine = true,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
         )
-        Text("Create a fine-grained token for MobiLaunch/PocketWindows with Actions: Read-only. It is encrypted using Android Keystore and sent only to api.github.com.", color = Color(0xFFADB4C8), fontSize = 11.sp, lineHeight = 16.sp)
+        Text(
+            "Use a fine-grained token for MobiLaunch/PocketWindows with Actions: Read-only. It is encrypted using Android Keystore.",
+            color = Muted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
         OutlinedButton(
             onClick = {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")))
+                context.startActivity(android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")
+                ))
             },
             modifier = Modifier.fillMaxWidth()
         ) { Text("Create GitHub read-only token") }
+
         Button(
             enabled = tokenInput.isNotBlank(),
             onClick = {
@@ -308,28 +476,34 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                     UpdateManager.saveToken(context, tokenInput.trim())
                     tokenInput = ""
                     tokenSaved = true
-                    message = "GitHub token encrypted and saved."
+                    messageIsError = false
+                    message = "Token saved securely."
                 } catch (error: Exception) {
+                    messageIsError = true
                     message = error.message ?: "Could not save token."
                 }
             },
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Save token securely") }
+        ) { Text("Save token") }
+
         OutlinedButton(
             enabled = tokenSaved && !checking,
             onClick = {
                 checking = true
-                message = "Checking development channel…"
+                message = null
+                messageIsError = false
                 scope.launch {
                     try {
                         update = UpdateManager.checkForUpdate(context)
                         stagedApk = null
+                        messageIsError = false
                         message = if (update!!.updateAvailable) {
                             "Build ${update!!.latest.versionName} is available."
                         } else {
                             "PocketWindows is up to date."
                         }
                     } catch (error: Exception) {
+                        messageIsError = true
                         message = error.message ?: "Update check failed."
                     } finally {
                         checking = false
@@ -342,13 +516,19 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
             Spacer(Modifier.width(8.dp))
             Text(if (checking) "Checking…" else "Check for updates")
         }
+
         update?.let { result ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("DEVELOPMENT CHANNEL", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-                    Text("Latest: ${result.latest.versionName}", fontWeight = FontWeight.SemiBold)
-                    Text("Commit: ${result.latest.commit.take(12)}", color = Color(0xFFADB4C8), fontSize = 11.sp)
-                    Text(if (result.updateAvailable) "An update is ready to download." else "You already have this build or a newer one.", color = Color(0xFFADB4C8), fontSize = 12.sp)
+                    Text("Latest build", color = Muted, fontSize = 11.sp)
+                    Text(result.latest.versionName, fontWeight = FontWeight.SemiBold)
+                    Text("Commit ${result.latest.commit.take(12)}", color = Muted, fontSize = 11.sp)
+                    Text(
+                        if (result.updateAvailable) "An update is available."
+                        else "You already have this build or a newer one.",
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
                 }
             }
             if (result.updateAvailable) {
@@ -356,6 +536,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                     enabled = !checking,
                     onClick = {
                         checking = true
+                        messageIsError = false
                         message = "Downloading and verifying APK…"
                         scope.launch {
                             try {
@@ -363,12 +544,13 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                                 stagedApk = apk
                                 if (UpdateManager.canInstallPackages(context)) {
                                     UpdateManager.launchInstaller(context, apk)
-                                    message = "Verified. Android package installer opened."
+                                    message = "Verified. Android's installer is ready."
                                 } else {
                                     UpdateManager.openInstallPermissionSettings(context)
-                                    message = "Allow PocketWindows to install updates, return here, then tap Install verified update."
+                                    message = "Allow PocketWindows to install updates, then return and tap Install verified update."
                                 }
                             } catch (error: Exception) {
+                                messageIsError = true
                                 message = error.message ?: "Update download failed."
                             } finally {
                                 checking = false
@@ -383,11 +565,12 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (stagedApk != null) {
+
+        stagedApk?.let { apk ->
             Button(
                 onClick = {
                     if (UpdateManager.canInstallPackages(context)) {
-                        UpdateManager.launchInstaller(context, stagedApk!!)
+                        UpdateManager.launchInstaller(context, apk)
                     } else {
                         UpdateManager.openInstallPermissionSettings(context)
                     }
@@ -395,7 +578,12 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Install verified update") }
         }
-        message?.let { Text(it, color = Mint, fontSize = 12.sp, lineHeight = 17.sp) }
-        Text("Android will always show its own installation confirmation. PocketWindows never silently installs APKs.", color = Color(0xFFADB4C8), fontSize = 11.sp, lineHeight = 16.sp)
+        message?.let { Text(it, color = if (messageIsError) Color(0xFFFF9B9B) else Muted, fontSize = 12.sp, lineHeight = 17.sp) }
+        Text(
+            "Android always displays its own installation confirmation. PocketWindows never silently installs APKs.",
+            color = Muted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
     }
 }
