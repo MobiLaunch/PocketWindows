@@ -72,6 +72,23 @@ Do not select Candidate A or B based on build success alone. Keep both as resear
 
 The first milestone remains a basic 2D/CPU-rendered x64 Windows smoke test. No Direct3D or general application-compatibility claim follows from these architecture experiments.
 
+
+### Android seccomp and W^X are separate gates
+
+A child-tracing PASS is necessary but not sufficient. Android app processes inherit seccomp policy and SELinux/W^X restrictions that can affect syscall interception and executing guest binaries from app-writable storage. The active clean-room [zproot](https://github.com/zproot/zproot) project documents a SIGSYS handler for blocked syscalls and a PT_INTERP loader staged in `nativeLibraryDir` to address Android's executable-file restrictions. Its inspected source is pinned at `1bec256b6a0f161139a5f62ae98181d9f66154c4` (2026-12-25), MIT-licensed. Its own README still marks end-to-end rootfs and dynamic guest execution as awaiting device verification, so it is a research candidate—not a proven drop-in runtime.
+
+Before accepting any tracer, verify all of these on the Pixel:
+
+- Can the app create and trace its own child process?
+- Does the app receive a seccomp `SIGSYS` trap on relevant ptrace/syscalls, and can the tracer safely emulate the required behavior?
+- Can the host launch the tracer from an Android-executable location?
+- Can the tracer execute guest binaries from app-private rootfs storage despite W^X, using a verified loader path where needed?
+- Can a minimal ARM64 guest program and dynamic linker complete before adding Box64 or Wine?
+
+The scoped ptrace probe now reports a normal errno separately from a child-local `SIGSYS` observation. It deliberately does not try to disable or bypass Android security policy.
+
+Reference implementation under evaluation: [zproot Android compatibility](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/docs/android/compatibility.md), [PT_INTERP loader design](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/docs/architecture/loader.md), and [SIGSYS handler](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/src/seccomp/sigsys.zig).
+
 ## Component evaluation
 
 | Component | Role | Current decision |
