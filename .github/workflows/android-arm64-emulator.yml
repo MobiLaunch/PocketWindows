@@ -100,8 +100,22 @@ jobs:
 
       - name: Create Android 16 ARM64 virtual Pixel
         run: |
-          DEVICE_ID=$(avdmanager list device | sed -nE 's/.*id:.*"([^"]+)".*/\\1/p' | grep -E '^pixel(_[0-9]+)?          emulator -list-avds
-
+          DEVICE_ID="$(avdmanager list device | grep -oE '"pixel(_[0-9]+)?"' | tr -d '"' | sort -V | tail -1 || true)"
+          if [ -n "$DEVICE_ID" ]; then
+            echo "Using available device profile: $DEVICE_ID"
+            echo "no" | avdmanager create avd \
+              --name pocketwindows-arm64-api36 \
+              --package "system-images;android-36;google_apis;arm64-v8a" \
+              --device "$DEVICE_ID" \
+              --force
+          else
+            echo "No Pixel hardware profile found; using the default AVD profile."
+            echo "no" | avdmanager create avd \
+              --name pocketwindows-arm64-api36 \
+              --package "system-images;android-36;google_apis;arm64-v8a" \
+              --force
+          fi
+          emulator -list-avds
       - name: Boot emulator and run the app tracer test
         timeout-minutes: 15
         run: |
