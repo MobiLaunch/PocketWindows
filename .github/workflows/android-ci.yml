@@ -172,10 +172,8 @@ jobs:
           name: pocketwindows-debug-apk
           path: build/apk
 
-      - name: Verify Apple Silicon Android emulator acceleration
-        run: |
-          uname -m
-          emulator -accel-check
+      - name: Verify ARM64 Apple Silicon host
+        run: uname -m | grep -qx "arm64"
 
       - name: Create Android 16 ARM64 virtual device
         run: |
@@ -196,23 +194,23 @@ jobs:
           fi
           emulator -list-avds
 
-      - name: Boot emulator and run the app tracer test
-        timeout-minutes: 15
+      - name: Boot software-emulated ARM64 Android and run the app tracer test
+        timeout-minutes: 25
         run: |
           set -euo pipefail
           mkdir -p build/emulator
           nohup emulator @pocketwindows-arm64-api36 \
             -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data \
-            -gpu software -memory 2048 -cores 2 \
+            -accel off -gpu software -memory 4096 -cores 4 \
             > build/emulator/emulator.log 2>&1 &
 
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 120); do
             if adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then break; fi
             sleep 5
           done
           if ! adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then
             cat build/emulator/emulator.log
-            echo "Android emulator did not connect to ADB within five minutes."
+            echo "Android emulator did not connect to ADB within ten minutes."
             exit 1
           fi
 
