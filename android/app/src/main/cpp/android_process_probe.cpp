@@ -109,8 +109,12 @@ void runTracerChild(int result_fd, int read_fd) {
             writeResult(result_fd, kStageTraceeTraceme, errno, kActorTracee, false);
             _exit(102);
         }
+        if (raise(SIGSTOP) != 0 || g_saw_sigsys != 0) {
+            const int error = errno;
+            writeResult(result_fd, kStageTraceeStop, error, kActorTracee, false);
+            _exit(102);
+        }
         close(result_fd);
-        raise(SIGSTOP);
         _exit(0);
     }
 
