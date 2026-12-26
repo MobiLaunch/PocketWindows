@@ -69,7 +69,7 @@ class VerifiedArtifactDownloaderTest {
             val partial = File(directory, "${spec.fileName}.part")
             val offset = 9
             partial.writeBytes(bytes.copyOfRange(0, offset))
-            var requestedRange: String? = null
+            var fakeConnection: FakeConnection? = null
             val result = VerifiedArtifactDownloader.download(
                 spec, directory,
                 connectionFactory = { url ->
@@ -78,11 +78,33 @@ class VerifiedArtifactDownloaderTest {
                         HttpURLConnection.HTTP_PARTIAL,
                         bytes.copyOfRange(offset, bytes.size),
                         mapOf("Content-Range" to "bytes $offset-${bytes.size - 1}/${bytes.size}")
-                    ).also { requestedRange = it.requestProperty("Range") }
+                    ).also { fakeConnection = it }
                 }
             )
-            assertEquals("bytes=$offset-", requestedRange)
+            assertEquals("bytes=$offset-", fakeConnection?.requestProperty("Range"))
             assertArrayEquals(bytes, result.readBytes())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun verifiesAndPublishesCompletePartialWithoutNetworkRequest() {
+        val bytes = "PocketWindows already-complete artifact".toByteArray()
+        val directory = createTempDir(prefix = "pw-complete-partial-")
+        try {
+            val spec = spec(bytes)
+            File(directory, "${spec.fileName}.part").writeBytes(bytes)
+            var networkRequested = false
+            val result = VerifiedArtifactDownloader.download(
+                spec, directory,
+                connectionFactory = { url ->
+                    networkRequested = true
+                    throw AssertionError("A complete partial file should not require a network request: $url")
+                }
+            )
+            assertFalse(networkRequested)
+            assertArrayEquals(bytes, result.readBytes())
+            assertFalse(File(directory, "${spec.fileName}.part").exists())
         } finally {
             directory.deleteRecursively()
         }
