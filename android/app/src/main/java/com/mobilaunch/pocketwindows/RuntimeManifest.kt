@@ -51,8 +51,8 @@ internal data class RuntimeComponentManifest(
     }
 
     private fun isSafeRelativePath(value: String): Boolean {
-        if (value.isBlank() || value.startsWith("/") || value.startsWith("\\\\")) return false
-        if (value.contains('\\\\')) return false
+        if (value.isBlank() || value.startsWith("/") || value.startsWith("\\")) return false
+        if (value.contains('\\')) return false
         val segments = value.split('/')
         return segments.all { it.isNotBlank() && it != "." && it != ".." } &&
             !Regex("^[A-Za-z]:").containsMatchIn(value)
