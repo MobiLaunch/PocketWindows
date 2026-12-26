@@ -305,9 +305,9 @@ jobs:
           time.sleep(2)
 
           nodes = dump_nodes()
-          run_button = find_node(nodes, "Run Android tracer smoke test")
+          run_button = find_node(nodes, "Run Linux rootfs smoke test")
           if run_button is None:
-              raise RuntimeError("Tracer test button was not present on Runtime screen.")
+              raise RuntimeError("Linux rootfs smoke-test button was not present on Runtime screen.")
           tap_node(run_button)
 
           deadline = time.time() + 75
@@ -317,15 +317,15 @@ jobs:
               nodes = dump_nodes()
               last_text = "\n".join(n.attrib.get("text", "") for n in nodes)
               if "Result: PASS" in last_text:
-                  print("ANDROID ARM64 EMULATOR TRACER: PASS")
+                  print("ANDROID ARM64 EMULATOR LINUX ROOTFS: PASS")
                   print(last_text)
                   raise SystemExit(0)
               if "Result: FAIL" in last_text or "timed out" in last_text.lower():
-                  print("ANDROID ARM64 EMULATOR TRACER: FAIL")
+                  print("ANDROID ARM64 EMULATOR LINUX ROOTFS: FAIL")
                   print(last_text)
                   raise SystemExit(1)
 
-          print("ANDROID ARM64 EMULATOR TRACER: TIMEOUT")
+          print("ANDROID ARM64 EMULATOR LINUX ROOTFS: TIMEOUT")
           print(last_text)
           raise SystemExit(1)
           PY
