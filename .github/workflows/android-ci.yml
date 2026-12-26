@@ -194,8 +194,10 @@ jobs:
           fi
           emulator -list-avds
 
-      - name: Boot software-emulated ARM64 Android and run the app tracer test
-        timeout-minutes: 25
+      - name: Boot TCG software-emulated ARM64 Android and run the app tracer test
+        timeout-minutes: 40
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         run: |
           set -euo pipefail
           mkdir -p build/emulator
@@ -204,20 +206,20 @@ jobs:
             -accel off -gpu software -memory 4096 -cores 4 \
             > build/emulator/emulator.log 2>&1 &
 
-          for attempt in $(seq 1 120); do
+          for attempt in $(seq 1 180); do
             if adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then break; fi
             sleep 5
           done
           if ! adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then
             cat build/emulator/emulator.log
-            echo "Android emulator did not connect to ADB within ten minutes."
+            echo "Android emulator did not connect to ADB within fifteen minutes."
             exit 1
           fi
 
-          for attempt in $(seq 1 120); do
+          for attempt in $(seq 1 240); do
             booted=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             if [ "$booted" = "1" ]; then break; fi
-            if [ "$attempt" -eq 120 ]; then
+            if [ "$attempt" -eq 240 ]; then
               cat build/emulator/emulator.log
               echo "Android emulator did not finish booting."
               exit 1
