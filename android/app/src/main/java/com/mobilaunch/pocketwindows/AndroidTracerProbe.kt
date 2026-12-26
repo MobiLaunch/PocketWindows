@@ -10,13 +10,18 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Executes the pinned Android-native zproot candidate against /system/bin/true.
- * This verifies the host tracer launch and basic ptrace loop; it does not run Wine
- * or establish that a Linux rootfs can execute guest binaries.
+ * Runs two deliberately small gates:
+ * 1. Android-native tracer against /system/bin/true.
+ * 2. A static ARM64 Linux guest executable that opens a marker through the
+ *    configured rootfs, proving the tracer rewrites an absolute guest path.
+ *
+ * This is not a chroot, VM, general Linux compatibility test, Box64, or Wine.
  */
 internal object AndroidTracerProbe {
     private const val TIMEOUT_SECONDS = 20L
     private const val MAX_OUTPUT_BYTES = 64 * 1024
+    private const val ROOTFS_NAME = "linux-rootfs-smoke-v1"
+    private const val GUEST_MARKER = "ROOTFS_PATH_TRANSLATION_PASS"
 
     suspend fun run(context: Context): String = withContext(Dispatchers.IO) {
         val nativeDir = File(context.applicationInfo.nativeLibraryDir)
@@ -29,61 +34,156 @@ internal object AndroidTracerProbe {
             return@withContext "Result: BLOCKED\nThe tracer exists in nativeLibraryDir but is not executable."
         }
 
-        val logFile = File(context.cacheDir, "zproot-smoke-test.log")
-        logFile.delete()
+        val report = StringBuilder()
+        report.append("Stage 1 — Android-native tracer\n")
+        report.append("Tracer executable: ${tracer.absolutePath}\n")
+        report.append("PT_INTERP loader packaged: ${loader.isFile}\n")
+        val host = runProcess(
+            context = context,
+            logName = "zproot-android-smoke.log",
+            timeoutSeconds = TIMEOUT_SECONDS,
+            command = listOf(tracer.absolutePath, "/system/bin/true")
+        )
+        report.append("Tracer exit code: ${host.exitCode}\n")
+        val hostChildPassed = host.output.contains("child exited with 0", ignoreCase = true)
+        report.append("Child success message observed: $hostChildPassed\n")
+        if (host.timedOut || host.exitCode != 0 || !hostChildPassed || !loader.isFile) {
+            report.append("Stage 1 result: FAIL\n")
+            report.append("This stage runs Android's /system/bin/true; it is not a Linux guest test.\n")
+            if (host.output.isNotBlank()) report.append("\nTracer output:\n${host.output}")
+            return@withContext "Result: FAIL\n$report"
+        }
+        report.append("Stage 1 result: PASS\n")
+
+        val rootfs = File(context.filesDir, ROOTFS_NAME)
+        val guest = File(rootfs, "bin/pw-rootfs-smoke")
+        try {
+            installRootfsFixture(context, rootfs)
+        } catch (error: Exception) {
+            report.append("Stage 2 result: FAIL\n")
+            report.append("Could not stage the bundled rootfs fixture: ${error.javaClass.simpleName}: ${error.message}\n")
+            return@withContext "Result: FAIL\n$report"
+        }
+
+        report.append("\nStage 2 — Linux guest rootfs path translation\n")
+        report.append("Rootfs: ${rootfs.absolutePath}\n")
+        report.append("Guest executable: ${guest.absolutePath}\n")
+        report.append("Guest executable is static ARM64: verified by CI ELF checks\n")
+
+        val guestRun = runProcess(
+            context = context,
+            logName = "zproot-rootfs-smoke.log",
+            timeoutSeconds = TIMEOUT_SECONDS,
+            command = listOf(
+                tracer.absolutePath,
+                "--rootfs",
+                rootfs.absolutePath,
+                guest.absolutePath
+            )
+        )
+        val markerPassed = guestRun.output.contains(GUEST_MARKER)
+        val childExited = guestRun.output.contains("child exited with 0", ignoreCase = true)
+        val guestPassed = !guestRun.timedOut && guestRun.exitCode == 0 && markerPassed && childExited
+        report.append("Tracer exit code: ${guestRun.exitCode}\n")
+        report.append("Guest marker observed: $markerPassed\n")
+        report.append("Tracer observed guest exit 0: $childExited\n")
+        report.append("Stage 2 result: ${if (guestPassed) "PASS" else "FAIL"}\n")
+        if (guestRun.output.isNotBlank()) report.append("\nTracer and guest output:\n${guestRun.output}")
+        report.append("\nA PASS proves this static ARM64 guest opened a file through zproot path rewriting. It does not test glibc, a dynamic PT_INTERP handoff, Box64, Wine, or Windows EXE execution.")
+        val allPassed = guestPassed
+        "Result: ${if (allPassed) "PASS" else "FAIL"}\n$report"
+    }
+
+    private data class ProcessResult(
+        val exitCode: Int,
+        val timedOut: Boolean,
+        val output: String
+    )
+
+    private fun runProcess(
+        context: Context,
+        logName: String,
+        timeoutSeconds: Long,
+        command: List<String>
+    ): ProcessResult {
+        val logFile = File(context.cacheDir, logName)
+        if (logFile.exists() && !logFile.delete()) {
+            throw IOException("Could not clear previous test log.")
+        }
         val process = try {
-            ProcessBuilder(tracer.absolutePath, "/system/bin/true")
+            ProcessBuilder(command)
                 .redirectErrorStream(true)
                 .redirectOutput(logFile)
                 .start()
         } catch (error: IOException) {
-            return@withContext "Result: FAIL\nStage: execute tracer from nativeLibraryDir\n${error.javaClass.simpleName}: ${error.message}"
+            return ProcessResult(-1, false, "Could not start process: ${error.javaClass.simpleName}: ${error.message}")
         }
 
         val completed = try {
-            process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
         } catch (error: InterruptedException) {
             Thread.currentThread().interrupt()
             process.destroyForcibly()
-            return@withContext "Result: FAIL\nStage: wait for tracer\nInterrupted."
+            runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+            return ProcessResult(-1, true, "Interrupted while waiting for process.")
         }
-
         if (!completed) {
             process.destroyForcibly()
             runCatching { process.waitFor(2, TimeUnit.SECONDS) }
-            val output = readBounded(logFile)
-            logFile.delete()
-            return@withContext buildString {
-                append("Result: TIMEOUT\n")
-                append("The tracer did not finish within $TIMEOUT_SECONDS seconds.\n")
-                if (output.isNotBlank()) append("\nTracer output:\n$output")
-            }
         }
-
-        val exitCode = process.exitValue()
+        val exitCode = if (completed) process.exitValue() else -1
         val output = readBounded(logFile)
         logFile.delete()
-        val childCompleted = output.contains("child exited with 0", ignoreCase = true)
-        val passed = exitCode == 0 && childCompleted && loader.isFile
-        buildString {
-            append(if (passed) "Result: PASS\n" else "Result: FAIL\n")
-            append("Tracer executable: ${tracer.absolutePath}\n")
-            append("PT_INTERP loader packaged: ${loader.isFile}\n")
-            append("Tracer exit code: $exitCode\n")
-            append("Child success message observed: $childCompleted\n")
-            append("Test program: /system/bin/true\n")
-            append("This does not test a Linux rootfs, Box64, Wine, or Windows EXE execution.\n")
-            if (output.isNotBlank()) append("\nTracer output:\n$output")
+        return ProcessResult(exitCode, !completed, output)
+    }
+
+    private fun installRootfsFixture(context: Context, rootfs: File) {
+        val bin = File(rootfs, "bin")
+        val etc = File(rootfs, "etc")
+        require(bin.canonicalFile.parentFile == rootfs.canonicalFile)
+        require(etc.canonicalFile.parentFile == rootfs.canonicalFile)
+        if (!bin.exists() && !bin.mkdirs()) throw IOException("Could not create rootfs /bin.")
+        if (!etc.exists() && !etc.mkdirs()) throw IOException("Could not create rootfs /etc.")
+
+        copyAssetAtomically(context, "rootfs-smoke/bin/pw-rootfs-smoke", File(bin, "pw-rootfs-smoke"))
+        copyAssetAtomically(
+            context,
+            "rootfs-smoke/etc/pocketwindows-rootfs-marker",
+            File(etc, "pocketwindows-rootfs-marker")
+        )
+        val executable = File(bin, "pw-rootfs-smoke")
+        if (!executable.setExecutable(true, true) && !executable.canExecute()) {
+            throw IOException("Could not mark the static guest smoke-test executable.")
+        }
+        if (!executable.isFile || executable.length() == 0L) {
+            throw IOException("The staged Linux guest executable is missing or empty.")
+        }
+    }
+
+    private fun copyAssetAtomically(context: Context, assetPath: String, destination: File) {
+        val temporary = File(destination.parentFile, "${destination.name}.tmp")
+        try {
+            context.assets.open(assetPath).use { input ->
+                temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+            if (destination.exists() && !destination.delete()) {
+                throw IOException("Could not replace staged asset ${destination.name}.")
+            }
+            if (!temporary.renameTo(destination)) {
+                throw IOException("Could not publish staged asset ${destination.name}.")
+            }
+        } finally {
+            temporary.delete()
         }
     }
 
     fun share(context: Context, report: String) {
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(android.content.Intent.EXTRA_SUBJECT, "PocketWindows Android tracer smoke test")
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "PocketWindows Linux rootfs smoke test")
             putExtra(android.content.Intent.EXTRA_TEXT, report)
         }
-        context.startActivity(android.content.Intent.createChooser(intent, "Share tracer results"))
+        context.startActivity(android.content.Intent.createChooser(intent, "Share runtime test results"))
     }
 
     private fun readBounded(file: File): String {
