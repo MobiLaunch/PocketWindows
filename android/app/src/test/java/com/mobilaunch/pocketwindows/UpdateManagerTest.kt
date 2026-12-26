@@ -28,6 +28,47 @@ class UpdateManagerTest {
         assertNull(connection.requestProperty("Authorization"))
     }
 
+    @Test fun artifactRedirectAcceptsHttpsCdnAndRelativeLocations() {
+        assertEquals(
+            "https://objects.example.invalid/download?id=1",
+            UpdateManager.resolveHttpsRedirect(
+                "https://api.github.com/repos/MobiLaunch/PocketWindows/actions/artifacts/1/zip",
+                "https://objects.example.invalid/download?id=1"
+            )
+        )
+        assertEquals(
+            "https://api.github.com/repos/MobiLaunch/PocketWindows/actions/artifacts/1/file.zip",
+            UpdateManager.resolveHttpsRedirect(
+                "https://api.github.com/repos/MobiLaunch/PocketWindows/actions/artifacts/1/zip",
+                "file.zip"
+            )
+        )
+    }
+
+    @Test fun artifactRedirectRejectsHttpDowngrade() {
+        try {
+            UpdateManager.resolveHttpsRedirect(
+                "https://api.github.com/repos/MobiLaunch/PocketWindows/actions/artifacts/1/zip",
+                "http://objects.example.invalid/download"
+            )
+            throw AssertionError("Expected an insecure redirect to be rejected")
+        } catch (expected: java.io.IOException) {
+            assertEquals("GitHub returned an unsafe artifact redirect URL.", expected.message)
+        }
+    }
+
+    @Test fun artifactRedirectRejectsCredentialBearingUrl() {
+        try {
+            UpdateManager.resolveHttpsRedirect(
+                "https://api.github.com/repos/MobiLaunch/PocketWindows/actions/artifacts/1/zip",
+                "https://token@objects.example.invalid/download"
+            )
+            throw AssertionError("Expected a credential-bearing redirect to be rejected")
+        } catch (expected: java.io.IOException) {
+            assertEquals("GitHub returned an unsafe artifact redirect URL.", expected.message)
+        }
+    }
+
     private class RecordingConnection(url: URL) : HttpURLConnection(url) {
         private val headers = mutableMapOf<String, String>()
         override fun disconnect() = Unit
