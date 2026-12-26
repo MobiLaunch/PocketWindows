@@ -70,8 +70,8 @@ jobs:
           zig build test
           zig build -Dtarget=aarch64-linux-android -Doptimize=ReleaseSafe
           file zig-out/bin/zproot zig-out/bin/zproot-loader
-          readelf -h zig-out/bin/zproot | grep -q 'Machine:.*AArch64'
-          readelf -h zig-out/bin/zproot-loader | grep -q 'Machine:.*AArch64'
+          file zig-out/bin/zproot | grep -qi 'ARM aarch64'
+          file zig-out/bin/zproot-loader | grep -qi 'ARM aarch64'
           mkdir -p ../../android/app/src/main/jniLibs/arm64-v8a ../../android/app/src/main/assets/licenses
           cp zig-out/bin/zproot ../../android/app/src/main/jniLibs/arm64-v8a/libzproot.so
           cp zig-out/bin/zproot-loader ../../android/app/src/main/jniLibs/arm64-v8a/libzproot_loader.so
