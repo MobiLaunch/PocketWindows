@@ -77,6 +77,15 @@ internal object AndroidTracerProbe {
         }
     }
 
+    fun share(context: Context, report: String) {
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "PocketWindows Android tracer smoke test")
+            putExtra(android.content.Intent.EXTRA_TEXT, report)
+        }
+        context.startActivity(android.content.Intent.createChooser(intent, "Share tracer results"))
+    }
+
     private fun readBounded(file: File): String {
         if (!file.isFile) return ""
         return try {
