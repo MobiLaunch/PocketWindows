@@ -169,3 +169,24 @@ The current device report is recorded in `docs/DEVICE_PROFILE_PIXEL_10_PRO_XL.md
 5. Make the first guest display path CPU/2D-oriented. Validate PowerVR Vulkan guest rendering independently before enabling DXVK/VKD3D or promising 3D acceleration.
 6. Add a graphics capability probe for exact Vulkan extensions, image formats, external-memory/semaphore support, and memory-budget support before selecting any translation backend.
 7. Keep VM/KVM/AVF out of the execution plan unless a separately verified, app-accessible API is demonstrated.
+
+
+## Implemented: first static Linux guest rootfs gate
+
+The Runtime screen now runs two stages using the packaged Android ARM64 zproot tracer:
+
+1. The previously device-verified host tracer check against `/system/bin/true`.
+2. A static AArch64 Linux/musl guest fixture, built from `samples/rootfs_smoke.c` with the pinned Zig 0.16.0 toolchain. CI verifies its ELF machine and confirms it has no `PT_INTERP` segment. The APK includes this binary and a marker file in a tiny app-private rootfs fixture.
+
+The guest opens `/etc/pocketwindows-rootfs-marker`. The test passes only when the guest prints `ROOTFS_PATH_TRANSLATION_PASS`, the tracer reports child exit 0, and the tracer process exits 0. This isolates absolute-path rewriting into the selected rootfs from dynamic-loader behavior.
+
+**Important:** the original Android `/system/bin/true` test passed on a real device. The new static Linux guest test is implemented but still needs a real-device run. CI build success alone does not verify execution. This test is not a full chroot, does not validate dynamic glibc, and does not establish Box64/Wine compatibility.
+
+### Remaining runtime gates
+
+- Run the new static guest/rootfs test on the target Android device.
+- Run a dynamically linked ARM64 Linux guest and validate its PT_INTERP loader handoff.
+- Validate a minimal glibc rootfs and its required shared libraries.
+- Build/test ARM64 Linux Box64 against that rootfs.
+- Build/test Wine and run the repository's x86-64 Windows console and GUI fixtures.
+- Add process lifecycle, storage recovery, and output/input integration tests before broader compatibility claims.
