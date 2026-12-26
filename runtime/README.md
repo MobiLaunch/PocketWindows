@@ -25,6 +25,53 @@ The Pixel 10 Pro XL reports an Imagination PowerVR D-Series DXT-48-1536 GPU. Its
 
 Winlator WB64 describes Vortek as experimental for processors incompatible with Turnip. Its published minimum requirements still name Adreno 610, so that README is not proof of PowerVR compatibility. The initial milestone therefore targets a CPU-rendered or basic 2D Windows smoke test before any Direct3D claim.
 
+## Updated Wine / Box64 architecture evaluation
+
+The initial x86-64 Wine + Box64 route remains a valid candidate, but it is no longer the only route to evaluate. Current upstream Box64 build documentation describes building **Box64EC and WOWBox64 Wine modules on ARM64 Linux**:
+
+- `ARM64=ON`, `ARM_DYNAREC=ON`, `NOBOX64=ON`, `ARM64EC=ON`, and `WOW64=ON` configure the Wine modules.
+- The `box64ec` target produces `box64ec.dll` for x64 Windows compatibility through ARM64EC.
+- The `wowbox64` target produces `wowbox64.dll` for 32-bit x86 compatibility.
+- Omitting `NOBOX64` also builds the regular Linux Box64 executable.
+
+These are upstream build instructions, not proof that a complete ARM64 Wine + Box64EC package will run on Android. Treat this as a second architecture candidate and build/test it separately before choosing it. See [Box64 compile documentation](https://github.com/ptitSeb/box64/blob/main/docs/COMPILE.md#box64ec-and-wowbox64-for-wine-on-linux) and [Box64 Wine guide](https://github.com/ptitSeb/box64/blob/main/docs/WINE.md).
+
+### Candidate A — x86-64 Wine WOW64 under Box64
+
+- ARM64 Linux Box64 executes x86-64 Linux/Wine binaries inside the ARM64 glibc rootfs.
+- Use an x86-64 Wine WOW64 build to cover both 32-bit and 64-bit Windows applications without depending on a separate 32-bit Linux userspace.
+- This remains the simplest conceptual route for the current x64 smoke-test target, but it still requires a reproducible Wine build and on-device validation.
+
+### Candidate B — ARM64 Wine with Box64EC / WOWBox64
+
+- Build the ARM64 Wine userspace and the Box64EC/WOWBox64 modules using the upstream instructions.
+- This may reduce the amount of x86-64 Linux userspace code that must be translated, but introduces ARM64EC/WOW64 integration and loader requirements.
+- Verify the exact Wine fork/version, module loading, x64 PE execution, 32-bit PE execution, and license notices before selecting it.
+
+### Host boundary and PRoot risk
+
+PRoot is not an Android app sandbox or VM. Its upstream manual describes it as a ptrace-based userspace implementation of chroot/bind/binfmt behavior. Therefore, the intended split is:
+
+1. **Android host executable:** PRoot must be built for Android's Bionic/arm64 ABI (or another specifically verified Android-compatible host build). A generic glibc Linux PRoot executable must not be assumed runnable directly by Android.
+2. **Guest userspace:** Box64 and Wine components built for the selected Linux/glibc guest ABI execute inside the rootfs.
+3. **Android policy gate:** PRoot's ptrace behavior must be tested on the unrooted Pixel app process under the actual Android 17 SELinux/seccomp policy. If the app cannot trace its child process, this design is blocked; do not imply that PRoot's upstream "unprivileged" description guarantees Android compatibility.
+
+Reference: [PRoot manual](https://github.com/proot-me/proot/blob/master/doc/proot/manual.rst), especially its description of ptrace and host-kernel syscall mediation.
+
+### Architecture selection gate
+
+Do not select Candidate A or B based on build success alone. Keep both as research candidates until all of the following pass on the target device:
+
+- Host launcher can execute the Android-native PRoot build from app-private storage.
+- PRoot can trace and launch a child process without root or elevated permissions.
+- The guest dynamic linker and glibc resolve all runtime dependencies.
+- Box64 or the ARM64EC/WOW64 integration reports the expected version and architecture.
+- The repository x64 GUI and console Windows smoke tests execute and return captured exit codes.
+- Android can receive the guest window output and route touch/keyboard input.
+- Repeated launch/stop, process cleanup, app background/foreground, and low-memory conditions are tested.
+
+The first milestone remains a basic 2D/CPU-rendered x64 Windows smoke test. No Direct3D or general application-compatibility claim follows from these architecture experiments.
+
 ## Component evaluation
 
 | Component | Role | Current decision |
