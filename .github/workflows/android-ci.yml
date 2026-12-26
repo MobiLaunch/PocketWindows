@@ -283,7 +283,7 @@ jobs:
 
           def tap_node(node):
               bounds = node.attrib.get("bounds", "")
-              match = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", bounds)
+              match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
               if not match:
                   raise RuntimeError(f"Could not parse UI bounds for {node.attrib}")
               x1, y1, x2, y2 = map(int, match.groups())
@@ -307,7 +307,7 @@ jobs:
           while time.time() < deadline:
               time.sleep(3)
               nodes = dump_nodes()
-              last_text = "\\n".join(n.attrib.get("text", "") for n in nodes)
+              last_text = "\n".join(n.attrib.get("text", "") for n in nodes)
               if "Result: PASS" in last_text:
                   print("ANDROID ARM64 EMULATOR TRACER: PASS")
                   print(last_text)
