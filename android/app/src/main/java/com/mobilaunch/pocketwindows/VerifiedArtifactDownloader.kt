@@ -50,8 +50,17 @@ internal object VerifiedArtifactDownloader {
             "Artifact destination escaped the runtime directory."
         }
         val existing = if (partial.isFile) partial.length() else 0L
-        if (existing > spec.sizeBytes) partial.delete()
-        val offset = if (existing <= spec.sizeBytes) existing else 0L
+        if (existing > spec.sizeBytes && !partial.delete()) {
+            throw IOException("Could not discard an oversized partial artifact.")
+        }
+        if (existing == spec.sizeBytes) {
+            if (sha256(partial).equals(spec.sha256, true)) {
+                publishVerified(partial, destination)
+                return destination
+            }
+            if (!partial.delete()) throw IOException("Could not discard an invalid complete partial artifact.")
+        }
+        val offset = if (existing < spec.sizeBytes) existing else 0L
 
         val connection = connectionFactory(URL(spec.url)).apply {
             requestMethod = "GET"
@@ -113,21 +122,25 @@ internal object VerifiedArtifactDownloader {
                 partial.delete()
                 throw IOException("Artifact SHA-256 verification failed; the incomplete file was discarded.")
             }
-            try {
-                java.nio.file.Files.move(
-                    partial.toPath(), destination.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
-                )
-            } catch (_: Exception) {
-                java.nio.file.Files.move(
-                    partial.toPath(), destination.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-                )
-            }
+            publishVerified(partial, destination)
             return destination
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private fun publishVerified(partial: File, destination: File) {
+        try {
+            java.nio.file.Files.move(
+                partial.toPath(), destination.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (_: Exception) {
+            java.nio.file.Files.move(
+                partial.toPath(), destination.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
+            )
         }
     }
 
