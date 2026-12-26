@@ -90,8 +90,8 @@ void describeErrno(std::ostringstream& out, int error_number) {
     out << error_number << " (" << strerror(error_number) << ")";
 }
 
-void runTracerChild(int result_fd) {
-    close(result_fd - 1); // The parent read end is always the preceding descriptor.
+void runTracerChild(int result_fd, int read_fd) {
+    close(read_fd);
 
     if (!installSigsysObserver()) {
         writeResult(result_fd, kStageTracerSignalHandler, errno, kActorTracer, false);
@@ -129,6 +129,7 @@ void runTracerChild(int result_fd) {
     }
 
     if (WIFSIGNALED(status) && WTERMSIG(status) == SIGSYS) {
+        g_saw_sigsys = 1;
         writeResult(result_fd, kStageTraceeTraceme, 0, kActorTracee, false);
         _exit(0);
     }
@@ -161,6 +162,7 @@ void runTracerChild(int result_fd) {
     }
 
     if (WIFSIGNALED(status) && WTERMSIG(status) == SIGSYS) {
+        g_saw_sigsys = 1;
         writeResult(result_fd, kStageTraceeExit, 0, kActorTracee, false);
         _exit(0);
     }
@@ -206,7 +208,7 @@ Java_com_mobilaunch_pocketwindows_AndroidProcessProbe_ptraceTracemeChild(
 
     if (tracer == 0) {
         close(result_pipe[0]);
-        runTracerChild(result_pipe[1]);
+        runTracerChild(result_pipe[1], result_pipe[0]);
         _exit(103);
     }
 
