@@ -139,7 +139,6 @@ jobs:
 
   android-arm64-emulator:
     # Reuse the APK from the normal build; only the Android runtime test runs on Apple Silicon.
-    if: github.event_name != 'pull_request'
     needs: assemble
     runs-on: macos-26
     timeout-minutes: 45
