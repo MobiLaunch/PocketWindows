@@ -2,12 +2,7 @@ name: Android ARM64 emulator smoke test
 
 on:
   push:
-    branches: ["main", "feature/arm64-wine-runtime-evaluation"]
-    paths:
-      - "android/**"
-      - "runtime/**"
-      - ".github/workflows/android-arm64-emulator.yml"
-  pull_request:
+    branches: ["main", "feature/android-ptrace-probe", "feature/arm64-wine-runtime-evaluation"]
     paths:
       - "android/**"
       - "runtime/**"
