@@ -180,7 +180,7 @@ The Runtime screen now runs two stages using the packaged Android ARM64 zproot t
 
 The guest, launched with a relative executable path and `nativeLibraryDir` as its working directory (so its host executable path is not prefixed into the guest root), opens `/etc/pocketwindows-rootfs-marker`. The test passes only when the guest prints `ROOTFS_PATH_TRANSLATION_PASS`, the tracer reports child exit 0, and the tracer process exits 0. This isolates absolute-path rewriting into the selected rootfs from dynamic-loader behavior.
 
-**Important:** the original Android `/system/bin/true` test passed on a real device. The new static Linux guest test is implemented but still needs a real-device run. CI build success alone does not verify execution. This test is not a full chroot, does not validate dynamic glibc, and does not establish Box64/Wine compatibility.
+**Device verification:** the static Linux guest/rootfs test passed on two reported real-device runs on 2026-12-26. The guest printed `ROOTFS_PATH_TRANSLATION_PASS` and exited 0 after reading the marker through path rewriting. CI build success alone is not treated as runtime verification. This test is not a full chroot, does not validate dynamic glibc, and does not establish Box64/Wine compatibility.
 
 ### Remaining runtime gates
 
@@ -190,3 +190,28 @@ The guest, launched with a relative executable path and `nativeLibraryDir` as it
 - Build/test ARM64 Linux Box64 against that rootfs.
 - Build/test Wine and run the repository's x86-64 Windows console and GUI fixtures.
 - Add process lifecycle, storage recovery, and output/input integration tests before broader compatibility claims.
+
+
+## PT_INTERP implementation audit (2026-12-26)
+
+The pinned zproot source revision `1bec256b6a0f161139a5f62ae98181d9f66154c4` was inspected directly, including its CLI parser, execve interception, interpreter patcher, loader entry point, and Android compatibility notes.
+
+### Verified source behavior
+
+- For a dynamic guest executable, zproot locates its `PT_INTERP` segment.
+- With `--loader` and no `--patched`, it copies the guest executable to a sibling `.zproot` file, patches the interpreter string to the supplied loader path, and rewrites the child's environment with `ZPROOT_REAL_INTERP=<rootfs><original PT_INTERP>`.
+- The freestanding loader expects an ARM64 `ET_DYN` interpreter, maps its `PT_LOAD` segments, applies page permissions, updates `AT_BASE`, and transfers control to the interpreter entry point.
+- With `--patched`, zproot executes the supplied pre-patched guest path instead of generating a sibling patched file. It still uses `--loader` to supply the loader path for the environment/exec path.
+- The upstream documentation explicitly identifies app-writable executable files as an Android W^X concern and describes pre-patched binaries as a way to avoid runtime writes.
+
+### Android integration blocker
+
+The current PocketWindows rootfs is app-private writable storage, while the packaged tracer and loader are extracted into `nativeLibraryDir`. The normal zproot patch flow creates the `.zproot` sibling beside the guest executable; when that guest is in the writable rootfs, we must not assume Android will allow the kernel to execute it. Conversely, a pre-patched guest needs a valid PT_INTERP path to the installed loader. The concrete `nativeLibraryDir` contains installation-specific path components, so a build-time hard-coded absolute path is not a valid general solution.
+
+The static fixture avoids this issue by running from `nativeLibraryDir`, but it has no `PT_INTERP` and therefore does not exercise the loader.
+
+### Decision / next work
+
+Do not add a nominal PT_INTERP smoke test until the executable-placement and loader-path strategy is demonstrated on Android. The next implementation task is a small, explicit staging/launch experiment that preserves Android's executable-location requirements and supplies the runtime loader path without patching a read-only file or relying on a guessed install path. If this cannot be achieved using the current zproot interfaces, evaluate a narrowly scoped upstream change with tests before integrating it.
+
+A future interpreter-handoff PASS must be labelled only as loader mapping/control-transfer validation. A separate dynamically linked musl test is still required for a real C runtime and shared-library resolution; glibc, Box64, Wine, and Windows EXE execution remain later gates.
