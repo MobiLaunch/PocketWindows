@@ -50,9 +50,10 @@ class VerifiedArtifactDownloaderTest {
         val directory = createTempDir(prefix = "pw-download-")
         try {
             val spec = spec(bytes)
-            val file = VerifiedArtifactDownloader.download(spec, directory) { _, _ -> } connection@{ url ->
-                FakeConnection(url, HttpURLConnection.HTTP_OK, bytes, emptyMap())
-            }
+            val file = VerifiedArtifactDownloader.download(
+                spec, directory,
+                connectionFactory = { url -> FakeConnection(url, HttpURLConnection.HTTP_OK, bytes, emptyMap()) }
+            )
             assertArrayEquals(bytes, file.readBytes())
             assertFalse(File(directory, "${spec.fileName}.part").exists())
         } finally {
