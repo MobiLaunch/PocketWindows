@@ -6,6 +6,8 @@ on:
     paths:
       - "android/**"
       - "samples/**"
+      - "docs/**"
+      - "runtime/**"
       - ".github/workflows/android-ci.yml"
   pull_request:
     paths:
