@@ -317,9 +317,9 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             }
         }
 
-        Text("Android Linux tracer", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text("Linux rootfs execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         Text(
-            "Run the pinned ARM64 Linux tracer from Android's native library directory against the built-in /system/bin/true program. This is a real process-launch and syscall-tracing test, not a Windows app launch.",
+            "Run two bounded checks: launch the tracer against Android's /system/bin/true, then run a bundled static ARM64 Linux guest that opens a marker through the configured app-private rootfs. This validates basic rootfs path rewriting, not dynamic linking or Windows execution.",
             color = Muted,
             fontSize = 13.sp,
             lineHeight = 18.sp
@@ -343,7 +343,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.Rounded.Terminal, null)
             Spacer(Modifier.width(8.dp))
-            Text(if (tracerProbeRunning) "Testing tracer…" else "Run Android tracer smoke test")
+            Text(if (tracerProbeRunning) "Testing tracer…" else "Run Linux rootfs smoke test")
         }
         if (tracerProbeReport != null) {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
