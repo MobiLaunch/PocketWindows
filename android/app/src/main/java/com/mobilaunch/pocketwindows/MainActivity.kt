@@ -285,6 +285,8 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
     var report by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
     var diagnosticsError by remember { mutableStateOf<String?>(null) }
+    var tracerProbeRunning by remember { mutableStateOf(false) }
+    var tracerProbeReport by remember { mutableStateOf<String?>(null) }
     var surfaceStatus by remember { mutableStateOf("Waiting for the Android window surface…") }
     var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
     var surfaceCallback by remember { mutableStateOf<SurfaceHolder.Callback?>(null) }
@@ -312,6 +314,55 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
+            }
+        }
+
+        Text("Android Linux tracer", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(
+            "Run the pinned ARM64 Linux tracer from Android's native library directory against the built-in /system/bin/true program. This is a real process-launch and syscall-tracing test, not a Windows app launch.",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        Button(
+            enabled = !tracerProbeRunning,
+            onClick = {
+                tracerProbeRunning = true
+                tracerProbeReport = null
+                scope.launch {
+                    try {
+                        tracerProbeReport = AndroidTracerProbe.run(context)
+                    } catch (error: Exception) {
+                        tracerProbeReport = "Result: FAIL\n\${error.javaClass.simpleName}: \${error.message}"
+                    } finally {
+                        tracerProbeRunning = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Terminal, null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (tracerProbeRunning) "Testing tracer…" else "Run Android tracer smoke test")
+        }
+        if (tracerProbeReport != null) {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        tracerProbeReport!!,
+                        color = Color(0xFFE1E5F2),
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                    OutlinedButton(
+                        onClick = { AndroidTracerProbe.share(context, tracerProbeReport!!) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Share, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share tracer results")
+                    }
+                }
             }
         }
 
