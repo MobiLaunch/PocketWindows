@@ -12,7 +12,7 @@ When the user requests device diagnostics, the app:
 4. Waits for that child and resumes it with `PTRACE_CONT`.
 5. Confirms the child exits normally and returns the result in the shareable diagnostics report.
 
-The probe never attaches to another app, system process, or unrelated PID. It does not request root, change SELinux policy, change seccomp filters, or access `/dev/kvm`.
+The probe never attaches to another app, system process, or unrelated PID. All ptrace calls run in the isolated tracer child, not the app's UI process. It does not request root, change SELinux policy, change seccomp filters, or access `/dev/kvm`.
 
 ## How to interpret it
 
