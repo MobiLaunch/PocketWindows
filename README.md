@@ -11,8 +11,10 @@ A native Android host for Windows application compatibility, with PC gaming as a
 - Collect device, ABI, memory, storage, thermal, OpenGL ES, and Vulkan diagnostics.
 - Run a real Android Vulkan surface / swapchain / acquire / clear / present smoke test.
 - Check and install signed development APK updates through Android's package installer.
+- Download pinned runtime artifacts with HTTPS enforcement, resumable HTTP ranges, exact-size limits, SHA-256 verification, and atomic publication.
+- Validate runtime component manifests for immutable source revisions, license references, safe install paths, and dependency order.
 
-**Important:** importing a Windows file does not execute it. Wine and x86-64 translation are not yet integrated, so Windows application launch is not available in this build.
+**Important:** importing a Windows file does not execute it. Wine and x86-64 translation are not yet integrated, so Windows application launch is not available in this build. Runtime download and manifest validation are infrastructure only; no rootfs or execution runtime is advertised as installed.
 
 ## Architecture
 
@@ -29,7 +31,7 @@ The device uses Tensor G5 and an Imagination PowerVR D-Series GPU. Qualcomm Turn
 
 ## Runtime direction
 
-The runtime investigation is focused on an Android-compatible ARM64 userspace, Wine, and x86-64 translation. Android's privileged virtualization APIs and inaccessible app-level `/dev/kvm` are not assumed to be available to ordinary app installs. See [runtime integration notes](runtime/README.md).
+The runtime investigation is focused on an Android-compatible ARM64 userspace, Wine, and x86-64 translation. Android's privileged virtualization APIs and inaccessible app-level `/dev/kvm` are not assumed to be available to ordinary app installs. See [runtime integration notes](runtime/README.md), [verified artifact downloads](docs/VERIFIED_RUNTIME_ARTIFACTS.md), and the [runtime manifest contract](docs/RUNTIME_MANIFEST.md).
 
 ## Build
 
