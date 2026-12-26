@@ -117,3 +117,11 @@ Observed Stage 2 assertions:
 - Guest output: `ROOTFS_PATH_TRANSLATION_PASS`.
 
 This is a repeat run of the same test, not a new capability gate. It increases confidence that the existing test is repeatable across app installations. It does not add evidence for dynamic interpreter handoff, glibc, Box64, Wine, or Windows EXE execution.
+
+
+
+## PT_INTERP handoff design audit
+
+The next test is intentionally **not** marked implemented yet. Inspection of the pinned zproot source shows that its ordinary dynamic-exec path writes a patched `.zproot` sibling next to the guest executable. PocketWindows must not assume Android will execute that patched file when it resides in the app-writable rootfs. The documented `--patched` alternative avoids that write, but requires a pre-patched executable whose PT_INTERP points at the installed loader; the app's `nativeLibraryDir` is installation-specific and cannot be safely hard-coded into a build artifact.
+
+The upstream loader's source implements ARM64 `ET_DYN` interpreter mapping, `AT_BASE` update, and control transfer. This is source-level implementation evidence only, not an Android runtime result. Before adding the device fixture, PocketWindows needs a verified staging/launch strategy that satisfies Android executable-location restrictions and resolves the actual installed loader path. The static rootfs PASS above does not cover this behavior.
