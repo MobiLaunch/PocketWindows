@@ -22,6 +22,8 @@ The probe never attaches to another app, system process, or unrelated PID. It do
 
 An `EPERM` result is evidence that the current app process cannot use this PRoot prerequisite. It is not by itself proof of whether SELinux, Yama, kernel configuration, or another policy layer caused the denial.
 
+AOSP's published SELinux policy explicitly permits `untrusted_app_all` to ptrace itself, and the base app-domain policy similarly allows app-domain self-ptrace while forbidding ptrace across app/system domains. AOSP's app seccomp policy also does not generally block `ptrace`. This makes tracing an app-owned child plausible on stock Android, but OEM policy, kernel behavior, and the exact Pixel build still make the on-device result authoritative. See [AOSP untrusted-app policy](https://android.googlesource.com/platform/system/sepolicy/+/refs/heads/master/private/untrusted_app_all.te), [AOSP app-domain policy](https://android.googlesource.com/platform/system/sepolicy/+/refs/heads/master/private/app.te), and [Android app sandbox](https://source.android.com/docs/security/app-sandbox).
+
 ## What it does not prove
 
 This is a gate, not a PRoot certification. It does not test PRoot's complete syscall interception, exec handling, fork/clone tracing, signal forwarding, path translation, guest dynamic linker, glibc, Box64, or Wine. A PASS must be followed by a real Android-native PRoot smoke test on the Pixel before the architecture is accepted.
