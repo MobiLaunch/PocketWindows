@@ -6,6 +6,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <sstream>
+#include <string.h>
 #include <string>
 
 static bool waitForChild(pid_t child, int* status) {
