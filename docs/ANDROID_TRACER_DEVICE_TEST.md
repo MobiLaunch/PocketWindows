@@ -102,3 +102,18 @@ It does **not** establish glibc compatibility, dynamic `PT_INTERP` handoff, a co
 ### Next gate: dynamic interpreter handoff
 
 The next isolated test will use a deliberately minimal ARM64 ELF with a `PT_INTERP` entry and a controlled interpreter staged inside the rootfs. The test should prove that zproot's packaged loader can load the guest interpreter from the rootfs and transfer control to it. This is an interpreter-mechanics test only; it must not be represented as a glibc test. A separate dynamically linked musl/glibc test will be required to validate a real C runtime and shared-library resolution before Box64 is introduced.
+
+
+## Repeat real-device result: static Linux guest/rootfs path translation
+
+**PASS — second on-device run reported by the PocketWindows tester on 2026-12-26.** The second report again passed both stages, with a different installation-specific `nativeLibraryDir` path and the same app-private rootfs fixture.
+
+Observed Stage 2 assertions:
+
+- Static ARM64 guest present and executable in `nativeLibraryDir`.
+- Tracer exit code: 0.
+- Guest marker observed: true.
+- Tracer observed guest exit 0: true.
+- Guest output: `ROOTFS_PATH_TRANSLATION_PASS`.
+
+This is a repeat run of the same test, not a new capability gate. It increases confidence that the existing test is repeatable across app installations. It does not add evidence for dynamic interpreter handoff, glibc, Box64, Wine, or Windows EXE execution.
