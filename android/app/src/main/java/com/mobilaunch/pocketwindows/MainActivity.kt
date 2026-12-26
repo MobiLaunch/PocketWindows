@@ -333,7 +333,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                     try {
                         tracerProbeReport = AndroidTracerProbe.run(context)
                     } catch (error: Exception) {
-                        tracerProbeReport = "Result: FAIL\n\${error.javaClass.simpleName}: \${error.message}"
+                        tracerProbeReport = "Result: FAIL\n${error.javaClass.simpleName}: ${error.message}"
                     } finally {
                         tracerProbeRunning = false
                     }
