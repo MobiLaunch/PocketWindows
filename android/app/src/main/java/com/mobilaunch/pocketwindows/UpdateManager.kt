@@ -400,7 +400,7 @@ internal object UpdateManager {
             if (status in 300..399) {
                 val redirect = connection.getHeaderField("Location") ?: throw IOException("GitHub returned an empty redirect.")
                 connection.disconnect()
-                currentUrl = redirect
+                currentUrl = resolveHttpsRedirect(currentUrl, redirect)
                 includeAuthorization = false
             } else {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(500).orEmpty()
