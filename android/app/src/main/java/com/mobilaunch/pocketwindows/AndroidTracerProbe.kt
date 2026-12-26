@@ -56,7 +56,9 @@ internal object AndroidTracerProbe {
         report.append("Stage 1 result: PASS\n")
 
         val rootfs = File(context.filesDir, ROOTFS_NAME)
-        val guest = File(rootfs, "bin/pw-rootfs-smoke")
+        // Keep the executable in nativeLibraryDir; app-private writable data is
+        // not a safe or portable location for freshly written executable code.
+        val guest = File(nativeDir, "libpw_rootfs_smoke.so")
         try {
             installRootfsFixture(context, rootfs)
         } catch (error: Exception) {
@@ -68,7 +70,12 @@ internal object AndroidTracerProbe {
         report.append("\nStage 2 — Linux guest rootfs path translation\n")
         report.append("Rootfs: ${rootfs.absolutePath}\n")
         report.append("Guest executable: ${guest.absolutePath}\n")
+        report.append("Guest executable packaged in nativeLibraryDir: ${guest.isFile && guest.canExecute()}\n")
         report.append("Guest executable is static ARM64: verified by CI ELF checks\n")
+        if (!guest.isFile || !guest.canExecute()) {
+            report.append("Stage 2 result: NOT RUN — static guest fixture is not executable.\n")
+            return@withContext "Result: FAIL\n$report"
+        }
 
         val guestRun = runProcess(
             context = context,
@@ -138,25 +145,18 @@ internal object AndroidTracerProbe {
     }
 
     private fun installRootfsFixture(context: Context, rootfs: File) {
-        val bin = File(rootfs, "bin")
         val etc = File(rootfs, "etc")
-        require(bin.canonicalFile.parentFile == rootfs.canonicalFile)
         require(etc.canonicalFile.parentFile == rootfs.canonicalFile)
-        if (!bin.exists() && !bin.mkdirs()) throw IOException("Could not create rootfs /bin.")
         if (!etc.exists() && !etc.mkdirs()) throw IOException("Could not create rootfs /etc.")
 
-        copyAssetAtomically(context, "rootfs-smoke/bin/pw-rootfs-smoke", File(bin, "pw-rootfs-smoke"))
         copyAssetAtomically(
             context,
             "rootfs-smoke/etc/pocketwindows-rootfs-marker",
             File(etc, "pocketwindows-rootfs-marker")
         )
-        val executable = File(bin, "pw-rootfs-smoke")
-        if (!executable.setExecutable(true, true) && !executable.canExecute()) {
-            throw IOException("Could not mark the static guest smoke-test executable.")
-        }
-        if (!executable.isFile || executable.length() == 0L) {
-            throw IOException("The staged Linux guest executable is missing or empty.")
+        val marker = File(etc, "pocketwindows-rootfs-marker")
+        if (!marker.isFile || marker.length() == 0L) {
+            throw IOException("The rootfs marker is missing or empty.")
         }
     }
 
