@@ -241,8 +241,24 @@ jobs:
             -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data \
             -gpu software -memory 2048 -cores 2 \
             > build/emulator/emulator.log 2>&1 &
+
           for attempt in $(seq 1 60); do
-            if adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device            booted=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then break; fi
+            if ! pgrep -f '[e]mulator @pocketwindows-arm64-api36' >/dev/null; then
+              cat build/emulator/emulator.log
+              echo "Android emulator process exited before ADB connected."
+              exit 1
+            fi
+            sleep 5
+          done
+          if ! adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then
+            cat build/emulator/emulator.log
+            echo "Android emulator did not connect to ADB within five minutes."
+            exit 1
+          fi
+
+          for attempt in $(seq 1 120); do
+            booted=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             if [ "$booted" = "1" ]; then break; fi
             if [ "$attempt" -eq 120 ]; then
               cat build/emulator/emulator.log
@@ -319,7 +335,6 @@ jobs:
           print(last_text)
           raise SystemExit(1)
           PY
-
       - name: Upload emulator diagnostics
         if: always()
         uses: actions/upload-artifact@v4
