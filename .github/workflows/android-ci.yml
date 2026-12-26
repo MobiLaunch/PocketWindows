@@ -140,13 +140,9 @@ jobs:
   android-arm64-emulator:
     # Run once on the branch push; the normal PR event still runs the x64-hosted build.
     if: github.event_name != 'pull_request'
+    needs: assemble
     runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - name: Check out PocketWindows
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
+    timeout-min      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -160,53 +156,20 @@ jobs:
           echo "$HOME/Library/Android/sdk/platform-tools" >> "$GITHUB_PATH"
           echo "$HOME/Library/Android/sdk/emulator" >> "$GITHUB_PATH"
 
-      - name: Install Android 16 ARM64 emulator image and build tools
+      - name: Install Android 16 ARM64 emulator image
         run: |
           yes | sdkmanager --licenses >/dev/null
           sdkmanager \
             "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;27.2.12479018" \
-            "cmake;3.22.1" \
             "emulator" \
             "system-images;android-36;google_apis;arm64-v8a"
 
-      - name: Check out pinned zproot source
-        uses: actions/checkout@v4
+      - name: Download the APK produced by the Android build
+        uses: actions/download-artifact@v4
         with:
-          repository: zproot/zproot
-          ref: 1bec256b6a0f161139a5f62ae98181d9f66154c4
-          path: external/zproot
-
-      - name: Set up Zig
-        uses: mlugg/setup-zig@v2
-        with:
-          version: 0.16.0
-
-      - name: Build and package Android ARM64 tracer
-        working-directory: external/zproot
-        run: |
-          zig build test
-          zig build -Dtarget=aarch64-linux-android -Doptimize=ReleaseSafe
-          file zig-out/bin/zproot zig-out/bin/zproot-loader
-          file zig-out/bin/zproot | grep -qi 'ARM aarch64'
-          file zig-out/bin/zproot-loader | grep -qi 'ARM aarch64'
-          mkdir -p ../../android/app/src/main/jniLibs/arm64-v8a ../../android/app/src/main/assets/licenses
-          cp zig-out/bin/zproot ../../android/app/src/main/jniLibs/arm64-v8a/libzproot.so
-          cp zig-out/bin/zproot-loader ../../android/app/src/main/jniLibs/arm64-v8a/libzproot_loader.so
-          cp LICENSE ../../android/app/src/main/assets/licenses/zproot-MIT.txt
-          chmod 0755 ../../android/app/src/main/jniLibs/arm64-v8a/libzproot*.so
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.13"
-
-      - name: Build PocketWindows debug APK
-        run: |
-          gradle -p android :app:testDebugUnitTest
-          gradle -p android :app:assembleDebug
+          name: pocketwindows-debug-apk
+          path: build/apk
+:app:assembleDebug
 
       - name: Verify Apple Silicon Android emulator acceleration
         run: |
@@ -270,7 +233,9 @@ jobs:
 
           adb shell getprop ro.build.version.sdk | grep -qx "36"
           adb shell getprop ro.product.cpu.abi | grep -q "arm64-v8a"
-          adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+          APK_PATH=$(find build/apk -name app-debug.apk -type f -print -quit)
+          test -n "$APK_PATH"
+          adb install -r "$APK_PATH"
           adb shell am start -n com.mobilaunch.pocketwindows/.MainActivity
           sleep 5
 
