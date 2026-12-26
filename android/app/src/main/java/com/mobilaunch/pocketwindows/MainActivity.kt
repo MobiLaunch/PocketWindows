@@ -317,7 +317,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
 
         Text("Device diagnostics", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         Text(
-            "Collect the current device's CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan information.",
+            "Collect CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan information. Also test ptrace only against a child process PocketWindows creates itself.",
             color = Muted,
             fontSize = 13.sp,
             lineHeight = 18.sp
