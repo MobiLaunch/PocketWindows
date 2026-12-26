@@ -41,3 +41,18 @@ This test does **not** execute a Linux guest binary from a rootfs. It does not v
 4. Only after those pass, integrate and test ARM64 Linux Box64, then Wine, then the repository's x86-64 Windows smoke-test EXE.
 
 No root access, security-policy changes, or unrelated-process tracing are part of these tests.
+
+## Next gate: static Linux guest and rootfs path translation
+
+Implemented after the original device report (commit `9b5c533` and follow-up runtime/CI commits):
+
+- CI cross-compiles `samples/rootfs_smoke.c` as a static AArch64 Linux/musl executable using the pinned Zig toolchain.
+- CI verifies the ELF machine is AArch64 and rejects a `PT_INTERP` segment, so this fixture cannot accidentally depend on Android's Bionic loader.
+- The APK packages the guest executable and a versioned marker at `/etc/pocketwindows-rootfs-marker`.
+- The Runtime action stages those assets into app-private storage and runs `libzproot.so --rootfs <private-rootfs> <private-rootfs>/bin/pw-rootfs-smoke`.
+- The guest opens the absolute guest path `/etc/pocketwindows-rootfs-marker`; success requires the tracer to rewrite that path into the app-private rootfs, the guest to read the exact marker, and the tracer to report child exit 0.
+- The existing `/system/bin/true` test remains as Stage 1. The rootfs test is Stage 2.
+
+**Status: implementation committed; device execution is pending.** A successful APK build or emulator job that is skipped due to host virtualization limitations must not be described as a rootfs runtime pass.
+
+This gate uses a static Linux guest deliberately. It isolates path translation from glibc, dynamic linker, and PT_INTERP behavior. Those are later gates, followed by Box64, Wine, and Windows EXE execution.
