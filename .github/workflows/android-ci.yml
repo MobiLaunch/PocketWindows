@@ -215,7 +215,7 @@ jobs:
 
       - name: Create Android 16 ARM64 virtual device
         run: |
-          DEVICE_ID="$(avdmanager list device | grep -oE 'pixel(_[0-9]+)?' | sort -V | tail -1 || true)"
+          DEVICE_ID="$(avdmanager list device | grep -oE 'pixel(_[0-9]+)?' | tail -1 || true)"
           if [ -n "$DEVICE_ID" ]; then
             echo "Using available device profile: $DEVICE_ID"
             echo "no" | avdmanager create avd \
