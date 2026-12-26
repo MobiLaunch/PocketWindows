@@ -211,7 +211,6 @@ Java_com_mobilaunch_pocketwindows_AndroidProcessProbe_ptraceTracemeChild(
     }
 
     if (tracer == 0) {
-        close(result_pipe[0]);
         runTracerChild(result_pipe[1], result_pipe[0]);
         _exit(103);
     }
@@ -230,15 +229,21 @@ Java_com_mobilaunch_pocketwindows_AndroidProcessProbe_ptraceTracemeChild(
         return env->NewStringUTF(out.str().c_str());
     }
 
+    if (WIFSIGNALED(status)) {
+        close(result_pipe[0]);
+        if (WTERMSIG(status) == SIGSYS) {
+            out << "Result: BLOCKED\\nStage: isolated tracer child\\n";
+            out << "Evidence: tracer child terminated by SIGSYS; a seccomp policy may have used a non-catchable action.\\n";
+        } else {
+            out << "Result: FAIL\\nStage: isolated tracer child terminated by signal ";
+            out << WTERMSIG(status) << "\\n";
+        }
+        return env->NewStringUTF(out.str().c_str());
+    }
+
     ProbeResult result{};
     const bool has_result = readResult(result_pipe[0], &result);
     close(result_pipe[0]);
-
-    if (WIFSIGNALED(status) && WTERMSIG(status) == SIGSYS) {
-        out << "Result: BLOCKED\nStage: isolated tracer child\n";
-        out << "Evidence: tracer child terminated by SIGSYS; a seccomp policy may have used a non-catchable action.\n";
-        return env->NewStringUTF(out.str().c_str());
-    }
 
     if (!has_result) {
         out << "Result: FAIL\nStage: isolated tracer returned no report\n";
