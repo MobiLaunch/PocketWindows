@@ -299,19 +299,32 @@ internal object UpdateManager {
     private fun githubJson(url: String, token: String): JSONObject =
         JSONObject(String(openGitHub(url, token, "application/vnd.github+json"), Charsets.UTF_8))
 
+    /**
+     * GitHub's Actions artifact ZIP endpoint is an API endpoint, not a raw asset URL.
+     * It requires the standard GitHub API media type and responds with a redirect to
+     * the temporary archive URL. Sending application/octet-stream here returns HTTP 415.
+     */
+    internal fun configureArtifactDownloadRequest(
+        connection: HttpURLConnection,
+        token: String,
+        includeAuthorization: Boolean
+    ) {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 120_000
+        connection.instanceFollowRedirects = false
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        if (includeAuthorization) connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.setRequestProperty("User-Agent", "PocketWindows-Dev-Updater")
+    }
+
     private fun downloadArtifactToFile(artifactId: Long, token: String, destination: File) {
         var currentUrl = "https://api.github.com/repos/$OWNER/$REPO/actions/artifacts/$artifactId/zip"
         var includeAuthorization = true
         repeat(5) {
             val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 20_000
-                readTimeout = 120_000
-                instanceFollowRedirects = false
-                setRequestProperty("Accept", "application/octet-stream")
-                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                if (includeAuthorization) setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("User-Agent", "PocketWindows-Dev-Updater")
+                configureArtifactDownloadRequest(this, token, includeAuthorization)
             }
             val status = connection.responseCode
             if (status in 200..299) {
