@@ -53,6 +53,52 @@ Implemented after the original device report (commit `9b5c533` and follow-up run
 - The guest executable is deliberately run from `nativeLibraryDir` rather than copied into writable rootfs storage, avoiding an unverified executable-mapping assumption. The guest is invoked with a relative executable path from `nativeLibraryDir` so zproot does not mistakenly treat the host executable path as a guest-rootfs path. It opens the absolute guest path `/etc/pocketwindows-rootfs-marker`; success requires the tracer to rewrite that path into the app-private rootfs, the guest to read the exact marker, and the tracer to report child exit 0.
 - The existing `/system/bin/true` test remains as Stage 1. The rootfs test is Stage 2.
 
-**Status: implementation committed; device execution is pending.** A successful APK build or emulator job that is skipped due to host virtualization limitations must not be described as a rootfs runtime pass.
+**Status: PASS — real-device execution reported by the PocketWindows tester on 2026-12-26.** A successful APK build or an emulator job skipped due to host virtualization limitations is not itself a runtime pass; the result below is from the installed app on the target device.
 
 This gate uses a static Linux guest deliberately. It isolates path translation from glibc, dynamic linker, and PT_INTERP behavior. Those are later gates, followed by Box64, Wine, and Windows EXE execution.
+
+
+## Real-device result: static Linux guest/rootfs path translation
+
+**PASS — on-device run reported by the PocketWindows tester on 2026-12-26.**
+
+Observed report (installation-specific paths shortened):
+
+```text
+Result: PASS
+Stage 1 — Android-native tracer
+PT_INTERP loader packaged: true
+Tracer exit code: 0
+Child success message observed: true
+Stage 1 result: PASS
+
+Stage 2 — Linux guest rootfs path translation
+Rootfs: <app-private filesDir>/linux-rootfs-smoke-v1
+Guest executable: <nativeLibraryDir>/libpw_rootfs_smoke.so
+Guest executable packaged in nativeLibraryDir: true
+Guest executable is static ARM64: verified by CI ELF checks
+Tracer exit code: 0
+Guest marker observed: true
+Tracer observed guest exit 0: true
+Stage 2 result: PASS
+
+Tracer and guest output:
+ROOTFS_PATH_TRANSLATION_PASS
+info: child exited with 0
+```
+
+This confirms the static ARM64 Linux guest opened and validated the marker at its absolute guest path through zproot path translation on the target Android device. It is a real-device result, not inferred from CI.
+
+### Scope boundary
+
+The PASS establishes:
+- Android-native tracer launch and child supervision.
+- Launch of this static ARM64 Linux guest.
+- Absolute-path translation into the app-private rootfs.
+- Successful guest read of the expected marker and exit status 0.
+
+It does **not** establish glibc compatibility, dynamic `PT_INTERP` handoff, a complete Linux distribution, Box64, Wine, Windows EXE execution, or general Linux compatibility.
+
+### Next gate: dynamic interpreter handoff
+
+The next isolated test will use a deliberately minimal ARM64 ELF with a `PT_INTERP` entry and a controlled interpreter staged inside the rootfs. The test should prove that zproot's packaged loader can load the guest interpreter from the rootfs and transfer control to it. This is an interpreter-mechanics test only; it must not be represented as a glibc test. A separate dynamically linked musl/glibc test will be required to validate a real C runtime and shared-library resolution before Box64 is introduced.
