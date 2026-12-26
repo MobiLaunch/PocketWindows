@@ -309,7 +309,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Windows execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text(
-                    "Device diagnostics and a live Vulkan presentation test are available. The Wine and x86-64 translation runtime is not integrated yet, so imported Windows files cannot be launched in this build.",
+                    "An Android-native Linux tracer smoke test, device diagnostics, and a live Vulkan presentation test are available. Wine and x86-64 translation are not integrated yet, so imported Windows files still cannot be launched in this build.",
                     color = Muted,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
