@@ -116,9 +116,10 @@ internal object UpdateManager {
         val latestArtifact = (0 until artifacts.length())
             .map { artifacts.getJSONObject(it) }
             .filter {
+                val sourceBranch = it.optJSONObject("workflow_run")?.optString("head_branch")
                 !it.optBoolean("expired") &&
                     it.optString("name") == ARTIFACT_NAME &&
-                    it.optJSONObject("workflow_run")?.optString("head_branch") in setOf("main", DEVICE_TEST_BRANCH)
+                    (sourceBranch == "main" || sourceBranch == DEVICE_TEST_BRANCH)
             }
             .maxByOrNull { it.optString("created_at") }
             ?: throw IOException("No PocketWindows development build artifact has been published yet.")
