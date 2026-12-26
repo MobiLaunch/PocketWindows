@@ -89,6 +89,21 @@ The scoped ptrace probe now reports a normal errno separately from a child-local
 
 Reference implementation under evaluation: [zproot Android compatibility](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/docs/android/compatibility.md), [PT_INTERP loader design](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/docs/architecture/loader.md), and [SIGSYS handler](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/src/seccomp/sigsys.zig).
 
+
+## First on-device tracer smoke test
+
+The development APK now builds the pinned zproot source revision `1bec256b6a0f161139a5f62ae98181d9f66154c4` with Zig 0.16.0 for `aarch64-linux-android`, then packages the tracer and PT_INTERP loader in `jniLibs/arm64-v8a`. The zproot MIT license is copied into the APK assets. Native libraries are extracted so the tracer can be launched from Android's `nativeLibraryDir` as the upstream Android packaging design expects.
+
+The Runtime screen's **Run Android tracer smoke test** action launches:
+
+```text
+<application.nativeLibraryDir>/libzproot.so --verbose /system/bin/true
+```
+
+It captures bounded output, enforces a 20-second timeout, checks the tracer exit code and its child-success message, and allows the report to be shared. This tests the actual Android-native tracer executable and its basic ptrace loop under PocketWindows' targetSdk 36 app process. It does not use a Linux rootfs, the PT_INTERP loader, Box64, Wine, or a Windows EXE. A PASS is therefore a host-tracer milestone only.
+
+The separate native ptrace diagnostic isolates ptrace requests in a tracer child process and observes `SIGSYS`; it avoids issuing ptrace requests from the app's UI process. Both tests are diagnostic gates and neither disables Android security policy.
+
 ## Component evaluation
 
 | Component | Role | Current decision |
