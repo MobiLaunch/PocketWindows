@@ -80,7 +80,7 @@ jobs:
             echo "Rootfs smoke fixture must be static and must not require the Android PT_INTERP loader."
             exit 1
           fi
-          printf 'POCKETWINDOWS_ROOTFS_V1\\n' > android/app/src/main/assets/rootfs-smoke/etc/pocketwindows-rootfs-marker
+          printf 'POCKETWINDOWS_ROOTFS_V1\n' > android/app/src/main/assets/rootfs-smoke/etc/pocketwindows-rootfs-marker
           chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so
 
       - name: Set up Gradle
