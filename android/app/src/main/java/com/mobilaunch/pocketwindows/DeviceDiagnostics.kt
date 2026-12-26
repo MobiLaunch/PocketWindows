@@ -39,7 +39,9 @@ internal object DeviceDiagnostics {
             put("memory", JSONObject().put("totalBytes", memory.totalMem).put("availableBytes", memory.availMem).put("lowMemory", memory.lowMemory))
             put("storage", JSONObject().put("availableBytes", storage.availableBytes).put("totalBytes", storage.totalBytes))
             put("systemFeatures", features)
-            put("runtimeCapabilities", runtime)\n            put("androidProcessProbe", runCatching { AndroidProcessProbe.ptraceTracemeChild() }\n                .getOrElse { "Android process probe failed: ${it.javaClass.simpleName}: ${it.message}" })
+            put("runtimeCapabilities", runtime)
+            put("androidProcessProbe", runCatching { AndroidProcessProbe.ptraceTracemeChild() }
+                .getOrElse { "Android process probe failed: ${it.javaClass.simpleName}: ${it.message}" })
             put("vulkanReport", vulkan)
             put("vulkanSurfaceTest", surfaceTest ?: "NOT RUN (open Runtime and wait for the Vulkan presentation test).")
             put("privacyNote", "No serial number, account identifier, location, or installed-app list is included.")
