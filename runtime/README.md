@@ -176,9 +176,9 @@ The current device report is recorded in `docs/DEVICE_PROFILE_PIXEL_10_PRO_XL.md
 The Runtime screen now runs two stages using the packaged Android ARM64 zproot tracer:
 
 1. The previously device-verified host tracer check against `/system/bin/true`.
-2. A static AArch64 Linux/musl guest fixture, built from `samples/rootfs_smoke.c` with the pinned Zig 0.16.0 toolchain. CI verifies its ELF machine and confirms it has no `PT_INTERP` segment. The APK includes this binary and a marker file in a tiny app-private rootfs fixture.
+2. A static AArch64 Linux/musl guest fixture, built from `samples/rootfs_smoke.c` with the pinned Zig 0.16.0 toolchain. CI verifies its ELF machine and confirms it has no `PT_INTERP` segment. The APK packages this binary in `nativeLibraryDir` and includes a marker file that is staged into a tiny app-private rootfs fixture.
 
-The guest opens `/etc/pocketwindows-rootfs-marker`. The test passes only when the guest prints `ROOTFS_PATH_TRANSLATION_PASS`, the tracer reports child exit 0, and the tracer process exits 0. This isolates absolute-path rewriting into the selected rootfs from dynamic-loader behavior.
+The guest, launched from `nativeLibraryDir` rather than writable app data, opens `/etc/pocketwindows-rootfs-marker`. The test passes only when the guest prints `ROOTFS_PATH_TRANSLATION_PASS`, the tracer reports child exit 0, and the tracer process exits 0. This isolates absolute-path rewriting into the selected rootfs from dynamic-loader behavior.
 
 **Important:** the original Android `/system/bin/true` test passed on a real device. The new static Linux guest test is implemented but still needs a real-device run. CI build success alone does not verify execution. This test is not a full chroot, does not validate dynamic glibc, and does not establish Box64/Wine compatibility.
 
