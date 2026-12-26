@@ -17,7 +17,7 @@ The probe never attaches to another app, system process, or unrelated PID. It do
 ## How to interpret it
 
 - **PASS** means this exact child-tracing sequence worked in the current PocketWindows process on the current device/build.
-- **BLOCKED** reports the errno returned by the child's `PTRACE_TRACEME` call.
+- **BLOCKED** reports the errno returned by the child's `PTRACE_TRACEME` call, or identifies a `SIGSYS` seccomp-style trap/termination.
 - **FAIL** means another stage failed; inspect the stage and errno in the report.
 
 An `EPERM` result is evidence that the current app process cannot use this PRoot prerequisite. It is not by itself proof of whether SELinux, Yama, kernel configuration, or another policy layer caused the denial.
@@ -28,7 +28,7 @@ The probe now installs a child-local `SIGSYS` observer and reports a seccomp-sty
 
 ## What it does not prove
 
-This is a gate, not a PRoot certification. It does not test PRoot's complete syscall interception, exec handling, fork/clone tracing, signal forwarding, path translation, guest dynamic linker, glibc, Box64, or Wine. A PASS must be followed by a real Android-native PRoot smoke test on the Pixel before the architecture is accepted.
+This is a gate, not a PRoot certification. It does not test PRoot's complete syscall interception, exec handling, fork/clone tracing, signal forwarding, path translation, Android seccomp emulation, executable-loader/W^X handling, guest dynamic linker, glibc, Box64, or Wine. A PASS must be followed by a real Android-native tracer smoke test on the Pixel before the architecture is accepted.
 
 ## Android-specific PRoot build lead
 
