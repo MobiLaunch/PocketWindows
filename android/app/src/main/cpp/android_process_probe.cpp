@@ -232,11 +232,11 @@ Java_com_mobilaunch_pocketwindows_AndroidProcessProbe_ptraceTracemeChild(
     if (WIFSIGNALED(status)) {
         close(result_pipe[0]);
         if (WTERMSIG(status) == SIGSYS) {
-            out << "Result: BLOCKED\\nStage: isolated tracer child\\n";
-            out << "Evidence: tracer child terminated by SIGSYS; a seccomp policy may have used a non-catchable action.\\n";
+            out << "Result: BLOCKED\nStage: isolated tracer child\n";
+            out << "Evidence: tracer child terminated by SIGSYS; a seccomp policy may have used a non-catchable action.\n";
         } else {
-            out << "Result: FAIL\\nStage: isolated tracer child terminated by signal ";
-            out << WTERMSIG(status) << "\\n";
+            out << "Result: FAIL\nStage: isolated tracer child terminated by signal ";
+            out << WTERMSIG(status) << "\n";
         }
         return env->NewStringUTF(out.str().c_str());
     }
@@ -259,7 +259,10 @@ Java_com_mobilaunch_pocketwindows_AndroidProcessProbe_ptraceTracemeChild(
         return env->NewStringUTF(out.str().c_str());
     }
 
-    out << "Result: BLOCKED\n";
+    const bool policy_blocked = result.saw_sigsys != 0 ||
+        result.error_number == EPERM || result.error_number == EACCES ||
+        result.error_number == ENOSYS;
+    out << (policy_blocked ? "Result: BLOCKED\n" : "Result: FAIL\n");
     switch (result.stage) {
         case kStageTracerSignalHandler: out << "Stage: install SIGSYS observer in tracer child\n"; break;
         case kStageTraceeFork: out << "Stage: create tracee child\n"; break;
