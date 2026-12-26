@@ -85,8 +85,9 @@ internal object AndroidTracerProbe {
                 tracer.absolutePath,
                 "--rootfs",
                 rootfs.absolutePath,
-                guest.absolutePath
-            )
+                "./${guest.name}"
+            ),
+            workingDirectory = nativeDir
         )
         val markerPassed = guestRun.output.contains(GUEST_MARKER)
         val childExited = guestRun.output.contains("child exited with 0", ignoreCase = true)
@@ -111,7 +112,8 @@ internal object AndroidTracerProbe {
         context: Context,
         logName: String,
         timeoutSeconds: Long,
-        command: List<String>
+        command: List<String>,
+        workingDirectory: File? = null
     ): ProcessResult {
         val logFile = File(context.cacheDir, logName)
         if (logFile.exists() && !logFile.delete()) {
@@ -119,6 +121,7 @@ internal object AndroidTracerProbe {
         }
         val process = try {
             ProcessBuilder(command)
+                .apply { if (workingDirectory != null) directory(workingDirectory) }
                 .redirectErrorStream(true)
                 .redirectOutput(logFile)
                 .start()
