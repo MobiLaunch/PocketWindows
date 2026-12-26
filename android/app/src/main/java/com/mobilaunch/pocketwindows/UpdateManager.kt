@@ -319,6 +319,17 @@ internal object UpdateManager {
         connection.setRequestProperty("User-Agent", "PocketWindows-Dev-Updater")
     }
 
+    /** Resolve GitHub's redirect without allowing HTTPS downgrade or credential-bearing URLs. */
+    internal fun resolveHttpsRedirect(currentUrl: String, location: String): String {
+        val resolved = URL(URL(currentUrl), location)
+        if (!resolved.protocol.equals("https", ignoreCase = true) ||
+            resolved.host.isBlank() || resolved.userInfo != null
+        ) {
+            throw IOException("GitHub returned an unsafe artifact redirect URL.")
+        }
+        return resolved.toExternalForm()
+    }
+
     private fun downloadArtifactToFile(artifactId: Long, token: String, destination: File) {
         var currentUrl = "https://api.github.com/repos/$OWNER/$REPO/actions/artifacts/$artifactId/zip"
         var includeAuthorization = true
@@ -357,7 +368,7 @@ internal object UpdateManager {
             if (status in 300..399) {
                 val redirect = connection.getHeaderField("Location") ?: throw IOException("GitHub returned an empty redirect.")
                 connection.disconnect()
-                currentUrl = redirect
+                currentUrl = resolveHttpsRedirect(currentUrl, redirect)
                 includeAuthorization = false
             } else {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(500).orEmpty()
