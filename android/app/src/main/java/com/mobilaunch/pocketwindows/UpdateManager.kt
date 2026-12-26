@@ -46,6 +46,7 @@ internal object UpdateManager {
     private const val OWNER = "MobiLaunch"
     private const val REPO = "PocketWindows"
     private const val ARTIFACT_NAME = "pocketwindows-dev-update"
+    private const val DEVICE_TEST_BRANCH = "feature/android-ptrace-probe"
     private const val KEY_ALIAS = "pocketwindows.update.token"
     private const val PREFS = "pocketwindows_secure"
     private const val TOKEN_KEY = "github_pat"
@@ -117,7 +118,7 @@ internal object UpdateManager {
             .filter {
                 !it.optBoolean("expired") &&
                     it.optString("name") == ARTIFACT_NAME &&
-                    it.optJSONObject("workflow_run")?.optString("head_branch") == "main"
+                    it.optJSONObject("workflow_run")?.optString("head_branch") in setOf("main", DEVICE_TEST_BRANCH)
             }
             .maxByOrNull { it.optString("created_at") }
             ?: throw IOException("No PocketWindows development build artifact has been published yet.")
