@@ -32,7 +32,7 @@ internal object AndroidTracerProbe {
         val logFile = File(context.cacheDir, "zproot-smoke-test.log")
         logFile.delete()
         val process = try {
-            ProcessBuilder(tracer.absolutePath, "--verbose", "/system/bin/true")
+            ProcessBuilder(tracer.absolutePath, "/system/bin/true")
                 .redirectErrorStream(true)
                 .redirectOutput(logFile)
                 .start()
