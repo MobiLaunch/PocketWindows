@@ -37,7 +37,8 @@ internal object VerifiedArtifactDownloader {
         directory: File,
         connectTimeoutMs: Int = 20_000,
         readTimeoutMs: Int = 60_000,
-        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> }
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+        connectionFactory: (URL) -> HttpURLConnection = { url -> url.openConnection() as HttpURLConnection }
     ): File {
         spec.validate()
         require(directory.exists() || directory.mkdirs()) { "Could not create runtime directory." }
@@ -52,7 +53,7 @@ internal object VerifiedArtifactDownloader {
         if (existing > spec.sizeBytes) partial.delete()
         val offset = if (existing <= spec.sizeBytes) existing else 0L
 
-        val connection = (URL(spec.url).openConnection() as HttpURLConnection).apply {
+        val connection = connectionFactory(URL(spec.url)).apply {
             requestMethod = "GET"
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
