@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, "feature/android-ptrace-probe"]
+    branches: [main, "feature/android-ptrace-probe", "feature/arm64-wine-runtime-evaluation"]
     paths:
       - "android/**"
       - "samples/**"
@@ -208,7 +208,7 @@ jobs:
 
           for attempt in $(seq 1 60); do
             if adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then break; fi
-            if ! pgrep -f '[e]mulator @pocketwindows-arm64-api36' >/dev/null; then
+            if ! pgrep -f '[q]emu-system' >/dev/null; then
               cat build/emulator/emulator.log
               echo "Android emulator process exited before ADB connected."
               exit 1
