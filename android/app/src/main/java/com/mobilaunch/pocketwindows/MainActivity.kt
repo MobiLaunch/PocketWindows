@@ -285,6 +285,8 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
     var report by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
     var diagnosticsError by remember { mutableStateOf<String?>(null) }
+    var tracerProbeRunning by remember { mutableStateOf(false) }
+    var tracerProbeReport by remember { mutableStateOf<String?>(null) }
     var surfaceStatus by remember { mutableStateOf("Waiting for the Android window surface…") }
     var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
     var surfaceCallback by remember { mutableStateOf<SurfaceHolder.Callback?>(null) }
@@ -307,7 +309,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Windows execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text(
-                    "Device diagnostics and a live Vulkan presentation test are available. The Wine and x86-64 translation runtime is not integrated yet, so imported Windows files cannot be launched in this build.",
+                    "The Runtime screen can verify Android child tracing and static Linux guest path translation. Dynamic Linux runtimes, Box64, and Wine are not integrated yet, so imported Windows files still cannot be launched in this build.",
                     color = Muted,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -315,9 +317,58 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             }
         }
 
+        Text("Linux rootfs execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+        Text(
+            "Run two bounded checks: launch the tracer against Android's /system/bin/true, then run a bundled static ARM64 Linux guest that opens a marker through the configured app-private rootfs. This validates basic rootfs path rewriting, not dynamic linking or Windows execution.",
+            color = Muted,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        Button(
+            enabled = !tracerProbeRunning,
+            onClick = {
+                tracerProbeRunning = true
+                tracerProbeReport = null
+                scope.launch {
+                    try {
+                        tracerProbeReport = AndroidTracerProbe.run(context)
+                    } catch (error: Exception) {
+                        tracerProbeReport = "Result: FAIL\n${error.javaClass.simpleName}: ${error.message}"
+                    } finally {
+                        tracerProbeRunning = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Terminal, null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (tracerProbeRunning) "Testing tracer…" else "Run Linux rootfs smoke test")
+        }
+        if (tracerProbeReport != null) {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        tracerProbeReport!!,
+                        color = Color(0xFFE1E5F2),
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                    OutlinedButton(
+                        onClick = { AndroidTracerProbe.share(context, tracerProbeReport!!) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Share, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share tracer results")
+                    }
+                }
+            }
+        }
+
         Text("Device diagnostics", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         Text(
-            "Collect the current device's CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan information.",
+            "Collect CPU, memory, storage, Android ABI, OpenGL ES, thermal, display, and Vulkan information. Also test ptrace only against a child process PocketWindows creates itself.",
             color = Muted,
             fontSize = 13.sp,
             lineHeight = 18.sp

@@ -46,6 +46,7 @@ internal object UpdateManager {
     private const val OWNER = "MobiLaunch"
     private const val REPO = "PocketWindows"
     private const val ARTIFACT_NAME = "pocketwindows-dev-update"
+    private const val DEVICE_TEST_BRANCH = "feature/android-ptrace-probe"
     private const val KEY_ALIAS = "pocketwindows.update.token"
     private const val PREFS = "pocketwindows_secure"
     private const val TOKEN_KEY = "github_pat"
@@ -115,9 +116,10 @@ internal object UpdateManager {
         val latestArtifact = (0 until artifacts.length())
             .map { artifacts.getJSONObject(it) }
             .filter {
+                val sourceBranch = it.optJSONObject("workflow_run")?.optString("head_branch")
                 !it.optBoolean("expired") &&
                     it.optString("name") == ARTIFACT_NAME &&
-                    it.optJSONObject("workflow_run")?.optString("head_branch") == "main"
+                    (sourceBranch == "main" || sourceBranch == DEVICE_TEST_BRANCH)
             }
             .maxByOrNull { it.optString("created_at") }
             ?: throw IOException("No PocketWindows development build artifact has been published yet.")
@@ -297,19 +299,43 @@ internal object UpdateManager {
     private fun githubJson(url: String, token: String): JSONObject =
         JSONObject(String(openGitHub(url, token, "application/vnd.github+json"), Charsets.UTF_8))
 
+    /**
+     * GitHub's Actions artifact ZIP endpoint is an API endpoint, not a raw asset URL.
+     * It requires the standard GitHub API media type and responds with a redirect to
+     * the temporary archive URL. Sending application/octet-stream here returns HTTP 415.
+     */
+    internal fun configureArtifactDownloadRequest(
+        connection: HttpURLConnection,
+        token: String,
+        includeAuthorization: Boolean
+    ) {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 120_000
+        connection.instanceFollowRedirects = false
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        if (includeAuthorization) connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.setRequestProperty("User-Agent", "PocketWindows-Dev-Updater")
+    }
+
+    /** Resolve GitHub's redirect without allowing HTTPS downgrade or credential-bearing URLs. */
+    internal fun resolveHttpsRedirect(currentUrl: String, location: String): String {
+        val resolved = URL(URL(currentUrl), location)
+        if (!resolved.protocol.equals("https", ignoreCase = true) ||
+            resolved.host.isBlank() || resolved.userInfo != null
+        ) {
+            throw IOException("GitHub returned an unsafe artifact redirect URL.")
+        }
+        return resolved.toExternalForm()
+    }
+
     private fun downloadArtifactToFile(artifactId: Long, token: String, destination: File) {
         var currentUrl = "https://api.github.com/repos/$OWNER/$REPO/actions/artifacts/$artifactId/zip"
         var includeAuthorization = true
         repeat(5) {
             val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 20_000
-                readTimeout = 120_000
-                instanceFollowRedirects = false
-                setRequestProperty("Accept", "application/octet-stream")
-                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                if (includeAuthorization) setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("User-Agent", "PocketWindows-Dev-Updater")
+                configureArtifactDownloadRequest(this, token, includeAuthorization)
             }
             val status = connection.responseCode
             if (status in 200..299) {
@@ -342,7 +368,7 @@ internal object UpdateManager {
             if (status in 300..399) {
                 val redirect = connection.getHeaderField("Location") ?: throw IOException("GitHub returned an empty redirect.")
                 connection.disconnect()
-                currentUrl = redirect
+                currentUrl = resolveHttpsRedirect(currentUrl, redirect)
                 includeAuthorization = false
             } else {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(500).orEmpty()
@@ -374,7 +400,7 @@ internal object UpdateManager {
             if (status in 300..399) {
                 val redirect = connection.getHeaderField("Location") ?: throw IOException("GitHub returned an empty redirect.")
                 connection.disconnect()
-                currentUrl = redirect
+                currentUrl = resolveHttpsRedirect(currentUrl, redirect)
                 includeAuthorization = false
             } else {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(500).orEmpty()

@@ -72,6 +72,38 @@ Do not select Candidate A or B based on build success alone. Keep both as resear
 
 The first milestone remains a basic 2D/CPU-rendered x64 Windows smoke test. No Direct3D or general application-compatibility claim follows from these architecture experiments.
 
+
+### Android seccomp and W^X are separate gates
+
+A child-tracing PASS is necessary but not sufficient. Android app processes inherit seccomp policy and SELinux/W^X restrictions that can affect syscall interception and executing guest binaries from app-writable storage. The active clean-room [zproot](https://github.com/zproot/zproot) project documents a SIGSYS handler for blocked syscalls and a PT_INTERP loader staged in `nativeLibraryDir` to address Android's executable-file restrictions. Its inspected source is pinned at `1bec256b6a0f161139a5f62ae98181d9f66154c4` (2026-12-25), MIT-licensed. Its own README still marks end-to-end rootfs and dynamic guest execution as awaiting device verification, so it is a research candidate—not a proven drop-in runtime.
+
+Before accepting any tracer, verify all of these on the Pixel:
+
+- Can the app create and trace its own child process?
+- Does the app receive a seccomp `SIGSYS` trap on relevant ptrace/syscalls, and can the tracer safely emulate the required behavior?
+- Can the host launch the tracer from an Android-executable location?
+- Can the tracer execute guest binaries from app-private rootfs storage despite W^X, using a verified loader path where needed?
+- Can a minimal ARM64 guest program and dynamic linker complete before adding Box64 or Wine?
+
+The scoped ptrace probe now reports a normal errno separately from a child-local `SIGSYS` observation. It deliberately does not try to disable or bypass Android security policy.
+
+Reference implementation under evaluation: [zproot Android compatibility](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/docs/android/compatibility.md), [PT_INTERP loader design](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/docs/architecture/loader.md), and [SIGSYS handler](https://github.com/zproot/zproot/blob/1bec256b6a0f161139a5f62ae98181d9f66154c4/src/seccomp/sigsys.zig).
+
+
+## First on-device tracer smoke test
+
+The development APK now builds the pinned zproot source revision `1bec256b6a0f161139a5f62ae98181d9f66154c4` with Zig 0.16.0 for `aarch64-linux-android`, then packages the tracer and PT_INTERP loader in `jniLibs/arm64-v8a`. The zproot MIT license is copied into the APK assets. Native libraries are extracted so the tracer can be launched from Android's `nativeLibraryDir` as the upstream Android packaging design expects.
+
+The Runtime screen's **Run Android tracer smoke test** action launches:
+
+```text
+<application.nativeLibraryDir>/libzproot.so /system/bin/true
+```
+
+It captures bounded output, enforces a 20-second timeout, checks the tracer exit code and its child-success message, and allows the report to be shared. This tests the actual Android-native tracer executable and its basic ptrace loop under PocketWindows' targetSdk 36 app process. It does not use a Linux rootfs, the PT_INTERP loader, Box64, Wine, or a Windows EXE. A PASS is therefore a host-tracer milestone only.
+
+The separate native ptrace diagnostic isolates ptrace requests in a tracer child process and observes `SIGSYS`; it avoids issuing ptrace requests from the app's UI process. Both tests are diagnostic gates and neither disables Android security policy.
+
 ## Component evaluation
 
 | Component | Role | Current decision |
@@ -137,3 +169,49 @@ The current device report is recorded in `docs/DEVICE_PROFILE_PIXEL_10_PRO_XL.md
 5. Make the first guest display path CPU/2D-oriented. Validate PowerVR Vulkan guest rendering independently before enabling DXVK/VKD3D or promising 3D acceleration.
 6. Add a graphics capability probe for exact Vulkan extensions, image formats, external-memory/semaphore support, and memory-budget support before selecting any translation backend.
 7. Keep VM/KVM/AVF out of the execution plan unless a separately verified, app-accessible API is demonstrated.
+
+
+## Implemented: first static Linux guest rootfs gate
+
+The Runtime screen now runs two stages using the packaged Android ARM64 zproot tracer:
+
+1. The previously device-verified host tracer check against `/system/bin/true`.
+2. A static AArch64 Linux/musl guest fixture, built from `samples/rootfs_smoke.c` with the pinned Zig 0.16.0 toolchain. CI verifies its ELF machine and confirms it has no `PT_INTERP` segment. The APK packages this binary in `nativeLibraryDir` and includes a marker file that is staged into a tiny app-private rootfs fixture.
+
+The guest, launched with a relative executable path and `nativeLibraryDir` as its working directory (so its host executable path is not prefixed into the guest root), opens `/etc/pocketwindows-rootfs-marker`. The test passes only when the guest prints `ROOTFS_PATH_TRANSLATION_PASS`, the tracer reports child exit 0, and the tracer process exits 0. This isolates absolute-path rewriting into the selected rootfs from dynamic-loader behavior.
+
+**Device verification:** the static Linux guest/rootfs test passed on two reported real-device runs on 2026-12-26. The guest printed `ROOTFS_PATH_TRANSLATION_PASS` and exited 0 after reading the marker through path rewriting. CI build success alone is not treated as runtime verification. This test is not a full chroot, does not validate dynamic glibc, and does not establish Box64/Wine compatibility.
+
+### Remaining runtime gates
+
+- Run the new static guest/rootfs test on the target Android device.
+- Run a dynamically linked ARM64 Linux guest and validate its PT_INTERP loader handoff.
+- Validate a minimal glibc rootfs and its required shared libraries.
+- Build/test ARM64 Linux Box64 against that rootfs.
+- Build/test Wine and run the repository's x86-64 Windows console and GUI fixtures.
+- Add process lifecycle, storage recovery, and output/input integration tests before broader compatibility claims.
+
+
+## PT_INTERP implementation audit (2026-12-26)
+
+The pinned zproot source revision `1bec256b6a0f161139a5f62ae98181d9f66154c4` was inspected directly, including its CLI parser, execve interception, interpreter patcher, loader entry point, and Android compatibility notes.
+
+### Verified source behavior
+
+- For a dynamic guest executable, zproot locates its `PT_INTERP` segment.
+- With `--loader` and no `--patched`, it copies the guest executable to a sibling `.zproot` file, patches the interpreter string to the supplied loader path, and rewrites the child's environment with `ZPROOT_REAL_INTERP=<rootfs><original PT_INTERP>`.
+- The freestanding loader expects an ARM64 `ET_DYN` interpreter, maps its `PT_LOAD` segments, applies page permissions, updates `AT_BASE`, and transfers control to the interpreter entry point.
+- With `--patched`, zproot executes the supplied pre-patched guest path instead of generating a sibling patched file. It still uses `--loader` to supply the loader path for the environment/exec path.
+- The upstream documentation explicitly identifies app-writable executable files as an Android W^X concern and describes pre-patched binaries as a way to avoid runtime writes.
+
+### Android integration blocker
+
+The current PocketWindows rootfs is app-private writable storage, while the packaged tracer and loader are extracted into `nativeLibraryDir`. The normal zproot patch flow creates the `.zproot` sibling beside the guest executable; when that guest is in the writable rootfs, we must not assume Android will allow the kernel to execute it. Conversely, a pre-patched guest needs a valid PT_INTERP path to the installed loader. The concrete `nativeLibraryDir` contains installation-specific path components, so a build-time hard-coded absolute path is not a valid general solution.
+
+The static fixture avoids this issue by running from `nativeLibraryDir`, but it has no `PT_INTERP` and therefore does not exercise the loader.
+
+### Decision / next work
+
+Do not add a nominal PT_INTERP smoke test until the executable-placement and loader-path strategy is demonstrated on Android. The next implementation task is a small, explicit staging/launch experiment that preserves Android's executable-location requirements and supplies the runtime loader path without patching a read-only file or relying on a guessed install path. If this cannot be achieved using the current zproot interfaces, evaluate a narrowly scoped upstream change with tests before integrating it.
+
+A future interpreter-handoff PASS must be labelled only as loader mapping/control-transfer validation. A separate dynamically linked musl test is still required for a real C runtime and shared-library resolution; glibc, Box64, Wine, and Windows EXE execution remain later gates.

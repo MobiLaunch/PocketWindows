@@ -2,10 +2,12 @@ name: Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/android-ptrace-probe", "feature/arm64-wine-runtime-evaluation"]
     paths:
       - "android/**"
       - "samples/**"
+      - "docs/**"
+      - "runtime/**"
       - ".github/workflows/android-ci.yml"
   pull_request:
     paths:
@@ -15,7 +17,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: pocketwindows-development-build
+  group: pocketwindows-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -41,6 +43,45 @@ jobs:
 
       - name: Install pinned NDK and CMake
         run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Check out pinned zproot source
+        uses: actions/checkout@v4
+        with:
+          repository: zproot/zproot
+          ref: 1bec256b6a0f161139a5f62ae98181d9f66154c4
+          path: external/zproot
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Test and build Android ARM64 tracer
+        working-directory: external/zproot
+        run: |
+          zig build test
+          zig build -Dtarget=aarch64-linux-android -Doptimize=ReleaseSafe
+          file zig-out/bin/zproot zig-out/bin/zproot-loader
+          readelf -h zig-out/bin/zproot | grep -q 'Machine:.*AArch64'
+          readelf -h zig-out/bin/zproot-loader | grep -q 'Machine:.*AArch64'
+          mkdir -p ../../android/app/src/main/jniLibs/arm64-v8a ../../android/app/src/main/assets/licenses
+          cp zig-out/bin/zproot ../../android/app/src/main/jniLibs/arm64-v8a/libzproot.so
+          cp zig-out/bin/zproot-loader ../../android/app/src/main/jniLibs/arm64-v8a/libzproot_loader.so
+          cp LICENSE ../../android/app/src/main/assets/licenses/zproot-MIT.txt
+          chmod 0755 ../../android/app/src/main/jniLibs/arm64-v8a/libzproot*.so
+
+      - name: Build and verify static ARM64 Linux rootfs guest fixture
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/rootfs-smoke/etc
+          zig cc -target aarch64-linux-musl -O2 -static samples/rootfs_smoke.c -o android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so
+          file android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so
+          readelf -h android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so | grep -q 'Machine:.*AArch64'
+          if readelf -l android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so | grep -q 'INTERP'; then
+            echo "Rootfs smoke fixture must be static and must not require the Android PT_INTERP loader."
+            exit 1
+          fi
+          printf 'POCKETWINDOWS_ROOTFS_V1\n' > android/app/src/main/assets/rootfs-smoke/etc/pocketwindows-rootfs-marker
+          chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -107,4 +148,195 @@ jobs:
           name: pocketwindows-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
+
+  android-arm64-emulator:
+    # Reuse the APK from the normal build; only the Android runtime test runs on Apple Silicon.
+    needs: assemble
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configure preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=$HOME/Library/Android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/Library/Android/sdk" >> "$GITHUB_ENV"
+          echo "$HOME/Library/Android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$HOME/Library/Android/sdk/platform-tools" >> "$GITHUB_PATH"
+          echo "$HOME/Library/Android/sdk/emulator" >> "$GITHUB_PATH"
+
+      - name: Install Android 16 ARM64 emulator image
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager \
+            "platform-tools" \
+            "emulator" \
+            "system-images;android-36;google_apis;arm64-v8a"
+
+      - name: Download the APK produced by the Android build
+        uses: actions/download-artifact@v4
+        with:
+          name: pocketwindows-debug-apk
+          path: build/apk
+
+      - name: Verify ARM64 Apple Silicon host
+        run: uname -m | grep -qx "arm64"
+
+      - name: Create Android 16 ARM64 virtual device
+        run: |
+          DEVICE_ID="$(avdmanager list device | grep -oE 'pixel(_[0-9]+)?' | tail -1 || true)"
+          if [ -n "$DEVICE_ID" ]; then
+            echo "Using available device profile: $DEVICE_ID"
+            echo "no" | avdmanager create avd \
+              --name pocketwindows-arm64-api36 \
+              --package "system-images;android-36;google_apis;arm64-v8a" \
+              --device "$DEVICE_ID" \
+              --force
+          else
+            echo "No Pixel profile found; using the default AVD profile."
+            echo "no" | avdmanager create avd \
+              --name pocketwindows-arm64-api36 \
+              --package "system-images;android-36;google_apis;arm64-v8a" \
+              --force
+          fi
+          emulator -list-avds
+
+      - name: Boot TCG software-emulated ARM64 Android and run the app tracer test
+        timeout-minutes: 40
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        run: |
+          set -euo pipefail
+          mkdir -p build/emulator
+          nohup emulator @pocketwindows-arm64-api36 \
+            -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data \
+            -accel off -gpu software -memory 4096 -cores 4 \
+            > build/emulator/emulator.log 2>&1 &
+          emulator_pid=$!
+
+          # Hosted macOS runners may expose Apple Silicon without a usable nested
+          # Hypervisor.framework. Detect that known host limitation immediately
+          # instead of waiting 15 minutes for ADB; do not report it as an app test.
+          for attempt in $(seq 1 180); do
+            if adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then break; fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              if grep -q "HVF error: HV_UNSUPPORTED" build/emulator/emulator.log; then
+                {
+                  echo "### ARM64 emulator smoke test: SKIPPED"
+                  echo
+                  echo "The hosted macOS runner could not initialize Hypervisor.framework (HV_UNSUPPORTED)."
+                  echo "The emulator never connected to ADB, so the application tracer test did not execute."
+                  echo "APK assembly, JVM tests, native tracer tests, and ELF packaging remain independently validated."
+                  echo "A real ARM64 Android device or a runner with working HVF is still required for this runtime gate."
+                } >> "$GITHUB_STEP_SUMMARY"
+                echo "::warning::ARM64 emulator smoke test skipped: hosted runner reports HV_UNSUPPORTED; no app-level result is claimed."
+                exit 0
+              fi
+              cat build/emulator/emulator.log
+              echo "Android emulator exited before connecting to ADB."
+              exit 1
+            fi
+            sleep 5
+          done
+          if ! adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then
+            cat build/emulator/emulator.log
+            echo "Android emulator did not connect to ADB within fifteen minutes."
+            exit 1
+          fi
+
+          for attempt in $(seq 1 240); do
+            booted=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$booted" = "1" ]; then break; fi
+            if [ "$attempt" -eq 240 ]; then
+              cat build/emulator/emulator.log
+              echo "Android emulator did not finish booting."
+              exit 1
+            fi
+            sleep 5
+          done
+
+          adb shell getprop ro.build.version.sdk | grep -qx "36"
+          adb shell getprop ro.product.cpu.abi | grep -q "arm64-v8a"
+          APK_PATH=$(find build/apk -name app-debug.apk -type f -print -quit)
+          test -n "$APK_PATH"
+          adb install -r "$APK_PATH"
+          adb shell am start -n com.mobilaunch.pocketwindows/.MainActivity
+          sleep 5
+
+          python3 - <<'PY'
+          import re, subprocess, time, xml.etree.ElementTree as ET
+
+          def dump_nodes():
+              subprocess.run(
+                  ["adb", "shell", "uiautomator", "dump", "/sdcard/pw-window.xml"],
+                  check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+              )
+              subprocess.run(
+                  ["adb", "pull", "/sdcard/pw-window.xml", "build/emulator/window.xml"],
+                  check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+              )
+              root = ET.parse("build/emulator/window.xml").getroot()
+              return list(root.iter("node"))
+
+          def find_node(nodes, wanted):
+              for node in nodes:
+                  if node.attrib.get("text", "").strip() == wanted:
+                      return node
+              return None
+
+          def tap_node(node):
+              bounds = node.attrib.get("bounds", "")
+              match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", bounds)
+              if not match:
+                  raise RuntimeError(f"Could not parse UI bounds for {node.attrib}")
+              x1, y1, x2, y2 = map(int, match.groups())
+              subprocess.run(["adb", "shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2)], check=True)
+
+          nodes = dump_nodes()
+          runtime_tab = find_node(nodes, "Runtime")
+          if runtime_tab is None:
+              raise RuntimeError("Runtime tab was not present after app launch.")
+          tap_node(runtime_tab)
+          time.sleep(2)
+
+          nodes = dump_nodes()
+          run_button = find_node(nodes, "Run Linux rootfs smoke test")
+          if run_button is None:
+              raise RuntimeError("Linux rootfs smoke-test button was not present on Runtime screen.")
+          tap_node(run_button)
+
+          deadline = time.time() + 75
+          last_text = ""
+          while time.time() < deadline:
+              time.sleep(3)
+              nodes = dump_nodes()
+              last_text = "\n".join(n.attrib.get("text", "") for n in nodes)
+              if "Result: PASS" in last_text:
+                  print("ANDROID ARM64 EMULATOR LINUX ROOTFS: PASS")
+                  print(last_text)
+                  raise SystemExit(0)
+              if "Result: FAIL" in last_text or "timed out" in last_text.lower():
+                  print("ANDROID ARM64 EMULATOR LINUX ROOTFS: FAIL")
+                  print(last_text)
+                  raise SystemExit(1)
+
+          print("ANDROID ARM64 EMULATOR LINUX ROOTFS: TIMEOUT")
+          print(last_text)
+          raise SystemExit(1)
+          PY
+
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketwindows-android-arm64-emulator-diagnostics
+          path: |
+            build/emulator/emulator.log
+            build/emulator/window.xml
+          if-no-files-found: ignore
           retention-days: 14

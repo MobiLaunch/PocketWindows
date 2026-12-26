@@ -1,0 +1,112 @@
+name: Build Android tracer candidate
+
+on:
+  push:
+    branches: ["feature/android-ptrace-probe"]
+    paths:
+      - "runtime/**"
+      - ".github/workflows/zproot-candidate.yml"
+  pull_request:
+    paths:
+      - "runtime/**"
+      - ".github/workflows/zproot-candidate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zproot-candidate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-arm64-candidate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out PocketWindows metadata
+        uses: actions/checkout@v4
+
+      - name: Check out pinned zproot source
+        uses: actions/checkout@v4
+        with:
+          repository: zproot/zproot
+          ref: 1bec256b6a0f161139a5f62ae98181d9f66154c4
+          path: external/zproot
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Run zproot unit tests
+        working-directory: external/zproot
+        run: zig build test
+
+      - name: Run path snapshots and fuzz tests
+        working-directory: external/zproot
+        run: |
+          python3 test/snapshots/check.py
+          python3 test/fuzz/fuzz_paths.py
+
+      - name: Cross-build Android ARM64 tracer and loader
+        working-directory: external/zproot
+        run: zig build -Dtarget=aarch64-linux-android -Doptimize=ReleaseSafe
+
+      - name: Verify and package candidate
+        working-directory: external/zproot
+        run: |
+          set -euo pipefail
+          mkdir -p ../../build/zproot-candidate
+          cp zig-out/bin/zproot ../../build/zproot-candidate/libzproot.so
+          cp zig-out/bin/zproot-loader ../../build/zproot-candidate/libzproot_loader.so
+          cp LICENSE ../../build/zproot-candidate/LICENSE
+          chmod 0755 ../../build/zproot-candidate/*.so
+
+          for artifact in ../../build/zproot-candidate/libzproot.so ../../build/zproot-candidate/libzproot_loader.so; do
+            file "$artifact"
+            readelf -h "$artifact" | grep -E 'Class:|Data:|Type:|Machine:'
+            readelf -h "$artifact" | grep -q 'Class:.*ELF64'
+            readelf -h "$artifact" | grep -q 'Machine:.*AArch64'
+            readelf -h "$artifact" | grep -q 'Type:.*DYN'
+          done
+
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          root = pathlib.Path("../../build/zproot-candidate")
+          files = ["libzproot.so", "libzproot_loader.so"]
+          artifacts = []
+          for name in files:
+              data = (root / name).read_bytes()
+              artifacts.append({
+                  "file": name,
+                  "sizeBytes": len(data),
+                  "sha256": hashlib.sha256(data).hexdigest()
+              })
+          manifest = {
+              "schemaVersion": 1,
+              "componentId": "zproot-android-arm64-candidate",
+              "sourceRepository": "https://github.com/zproot/zproot",
+              "sourceCommit": "1bec256b6a0f161139a5f62ae98181d9f66154c4",
+              "license": "MIT",
+              "target": "aarch64-linux-android",
+              "zigVersion": "0.16.0",
+              "optimization": "ReleaseSafe",
+              "status": "candidate-not-device-verified",
+              "artifacts": artifacts
+          }
+          (root / "candidate-manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+          cd ../../build/zproot-candidate
+          sha256sum libzproot.so libzproot_loader.so LICENSE candidate-manifest.json > SHA256SUMS
+          zip -9 -r ../pocketwindows-zproot-arm64-candidate.zip .
+
+      - name: Upload candidate artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketwindows-zproot-arm64-candidate
+          path: build/pocketwindows-zproot-arm64-candidate.zip
+          if-no-files-found: error
+          retention-days: 14
