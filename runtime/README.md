@@ -97,7 +97,7 @@ The development APK now builds the pinned zproot source revision `1bec256b6a0f16
 The Runtime screen's **Run Android tracer smoke test** action launches:
 
 ```text
-<application.nativeLibraryDir>/libzproot.so --verbose /system/bin/true
+<application.nativeLibraryDir>/libzproot.so /system/bin/true
 ```
 
 It captures bounded output, enforces a 20-second timeout, checks the tracer exit code and its child-success message, and allows the report to be shared. This tests the actual Android-native tracer executable and its basic ptrace loop under PocketWindows' targetSdk 36 app process. It does not use a Linux rootfs, the PT_INTERP loader, Box64, Wine, or a Windows EXE. A PASS is therefore a host-tracer milestone only.
