@@ -188,7 +188,7 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
                 ))
             },
             enabled = !importing,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             shape = RoundedCornerShape(18.dp),
             contentPadding = PaddingValues(vertical = 15.dp)
         ) {
@@ -542,7 +542,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = tokenInput,
             onValueChange = { tokenInput = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             label = { Text("GitHub personal access token") },
             placeholder = { Text("github_pat_…") },
             singleLine = true,
