@@ -112,7 +112,7 @@ The current build has no Wine desktop session, no guest-window enumeration, and 
 
 ## Implemented pure input/session primitives (2026-12-27)
 
-The Android source now contains `GuestViewport`, `DesktopSessionReducer`, and `GuestInputController` with JVM unit tests.
+The Android source now contains `GuestViewport`, `DesktopSessionReducer`, `GuestInputController`, and `TouchMouseMapper` with JVM unit tests.
 
 - `GuestViewport` maps viewport-local physical pixels to guest pixels and rejects points outside the content rectangle.
 - `DesktopSessionReducer` rejects invalid lifecycle transitions. A session becomes Running only after both process startup and display attachment; display loss moves a running session to Paused.
