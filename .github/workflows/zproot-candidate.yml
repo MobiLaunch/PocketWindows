@@ -35,6 +35,13 @@ jobs:
           ref: 1bec256b6a0f161139a5f62ae98181d9f66154c4
           path: external/zproot
 
+      - name: Check out pinned musl source
+        uses: actions/checkout@v4
+        with:
+          repository: ifduyue/musl
+          ref: 0784374d561435f7c787a555aeab8ede699ed298
+          path: external/musl
+
       - name: Set up Zig
         uses: mlugg/setup-zig@v2
         with:
@@ -104,6 +111,34 @@ jobs:
           readelf -l build/pt-interp/guest.patched > build/pt-interp/guest-patched.program-headers.txt
           grep -F '/proc/self/cwd/libzproot_loader.so' build/pt-interp/guest-patched.program-headers.txt
           file build/pt-interp/guest build/pt-interp/interpreter.so build/pt-interp/guest.patched
+
+      - name: Build pinned ARM64 musl dynamic runtime and guest
+        run: |
+          set -euo pipefail
+          mkdir -p build/musl-root/usr/bin
+          (
+            cd external/musl
+            CC="zig cc -target aarch64-linux-musl" \
+              AR=ar RANLIB=ranlib LIBCC= CROSS_COMPILE= \
+              ./configure --target=aarch64-linux-musl --prefix=/usr \
+                --libdir=/lib --syslibdir=/lib --disable-wrapper
+            make -j2
+            make DESTDIR=../../build/musl-root install
+          )
+
+          test -s build/musl-root/lib/libc.so
+          test -e build/musl-root/lib/ld-musl-aarch64.so.1
+          zig cc -target aarch64-linux-musl --sysroot="$PWD/build/musl-root" \
+            -dynamic -L"$PWD/build/musl-root/lib" \
+            -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-rpath,/lib \
+            samples/musl_dynamic_smoke.c -o build/musl-root/usr/bin/pw-musl-dynamic-guest
+
+          readelf -h build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
+          readelf -d build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'NEEDED.*libc.so'
+          readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Type:.*DYN'
+          readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Machine:.*AArch64'
+          file build/musl-root/lib/ld-musl-aarch64.so.1 build/musl-root/lib/libc.so build/musl-root/usr/bin/pw-musl-dynamic-guest
 
       - name: Verify and package candidate
         working-directory: external/zproot
