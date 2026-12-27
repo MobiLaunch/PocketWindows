@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FileInputStream
+import java.io.IOException
 import java.util.UUID
 
 internal data class WindowsLibraryEntry(
@@ -49,9 +50,8 @@ internal object WindowsLibrary {
                     subsystem = item.optString("subsystem"),
                     machine = item.optInt("machine")
                 )
-                if (entry.id.isNotBlank() && entry.storedName.isNotBlank() &&
-                    File(libraryDirectory(context), entry.storedName).isFile
-                ) add(entry)
+                val storedFile = WindowsLibraryEntryValidator.resolveFile(libraryDirectory(context), entry)
+                if (storedFile != null && storedFile.isFile) add(entry)
             }
         }
         if (loaded.size != array.length()) save(context, loaded)
@@ -147,12 +147,17 @@ internal object WindowsLibrary {
 
     @Synchronized
     fun remove(context: Context, entry: WindowsLibraryEntry) {
-        File(libraryDirectory(context), entry.storedName).delete()
+        val storedFile = WindowsLibraryEntryValidator.resolveFile(libraryDirectory(context), entry)
+            ?: throw IllegalArgumentException("The library entry has an invalid storage reference.")
+        if (storedFile.exists() && !storedFile.delete()) {
+            throw IOException("PocketWindows could not delete the imported file.")
+        }
         save(context, entries(context).filterNot { it.id == entry.id })
     }
 
     fun file(context: Context, entry: WindowsLibraryEntry): File =
-        File(libraryDirectory(context), entry.storedName)
+        WindowsLibraryEntryValidator.resolveFile(libraryDirectory(context), entry)
+            ?: throw IllegalArgumentException("The library entry has an invalid storage reference.")
 
     private fun libraryDirectory(context: Context): File =
         File(context.filesDir, "windows-library")
@@ -173,7 +178,8 @@ internal object WindowsLibrary {
                 put("machine", entry.machine)
             })
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val committed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_ENTRIES, array.toString()).commit()
+        if (!committed) throw IOException("PocketWindows could not save the Windows library index.")
     }
 }
