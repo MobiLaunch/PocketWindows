@@ -150,7 +150,7 @@ jobs:
 
           # The original guest remains data in the private rootfs. zproot reads
           # its PT_INTERP, then --patched redirects execve to the packaged copy.
-          zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie \
+          zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie -dynamic \
             -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
             -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
             samples/pt_interp_probe_guest.S -o build/pt-interp/guest
