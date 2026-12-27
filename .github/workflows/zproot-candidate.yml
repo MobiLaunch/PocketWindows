@@ -202,6 +202,35 @@ jobs:
             | tee build/musl-root/musl-smoke.log
           grep -F 'MUSL_DYNAMIC_LIBC_PASS' build/musl-root/musl-smoke.log
 
+      - name: Build and QEMU-test glibc dynamic guest
+        run: |
+          set -euo pipefail
+          SYSROOT="$(aarch64-linux-gnu-gcc -print-sysroot)"
+          LOADER="$(find "$SYSROOT" -name 'ld-linux-aarch64.so.1' \( -type f -o -type l \) -print -quit)"
+          LIBC="$(find "$SYSROOT" -name 'libc.so.6' -type f -print -quit)"
+          LIBGCC="$(aarch64-linux-gnu-gcc -print-file-name=libgcc_s.so.1)"
+          test -n "$LOADER" && test -f "$LOADER"
+          test -n "$LIBC" && test -f "$LIBC"
+          test -n "$LIBGCC" && test -f "$LIBGCC"
+
+          mkdir -p build/glibc-rootfs/lib build/glibc-rootfs/usr/bin
+          cp -L "$LOADER" build/glibc-rootfs/lib/ld-linux-aarch64.so.1
+          cp -L "$LIBC" build/glibc-rootfs/lib/libc.so.6
+          cp -L "$LIBGCC" build/glibc-rootfs/lib/libgcc_s.so.1
+
+          aarch64-linux-gnu-gcc -O2 samples/glibc_dynamic_smoke.c \
+            -o build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest
+          readelf -h build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -Fq '/lib/ld-linux-aarch64.so.1'
+          readelf -d build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -q 'NEEDED.*libc.so.6'
+          readelf -h build/glibc-rootfs/lib/ld-linux-aarch64.so.1 | grep -q 'Machine:.*AArch64'
+
+          echo "Executing glibc dynamic guest under AArch64 QEMU user mode"
+          qemu-aarch64 -L "$PWD/build/glibc-rootfs" \
+            "$PWD/build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest" \
+            | tee build/glibc-rootfs/glibc-smoke.log
+          grep -F 'GLIBC_DYNAMIC_LIBC_PASS' build/glibc-rootfs/glibc-smoke.log
+
       - name: Verify and package candidate
         working-directory: external/zproot
         run: |

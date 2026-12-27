@@ -174,22 +174,23 @@ The current device report is recorded in `docs/DEVICE_PROFILE_PIXEL_10_PRO_XL.md
 
 ## Implemented: first static Linux guest rootfs gate
 
-The Runtime screen now runs four stages using the packaged Android ARM64 zproot tracer:
+The Runtime screen now runs five stages using the packaged Android ARM64 zproot tracer:
 
 1. The host tracer check against `/system/bin/true`.
 2. A static AArch64 Linux guest that opens `/etc/pocketwindows-rootfs-marker` through absolute-path rewriting.
 3. A pre-patched dynamic ELF with a freestanding `ET_DYN` interpreter. The interpreter scans the initial stack for `AT_ENTRY` and branches to the guest's own entry point. This isolates kernel PT_INTERP resolution and zproot interpreter mapping from libc behavior.
 4. A dynamically linked C guest built against a pinned musl source revision. Its real `ld-musl-aarch64.so.1` and `libc.so` are staged as regular files in the app-private rootfs; the app runs the pre-patched guest through zproot and requires the `MUSL_DYNAMIC_LIBC_PASS` marker plus a clean child exit.
+5. A dynamically linked AArch64 guest built against the cross-toolchain glibc sysroot. Its real `ld-linux-aarch64.so.1`, `libc.so.6`, and `libgcc_s.so.1` are staged in the rootfs. The guest also opens `/etc/pocketwindows-glibc-marker` when launched with `--check-rootfs-file`, proving that glibc's file APIs pass through zproot absolute-path rewriting.
 
-The static guest still proves rootfs absolute-path translation separately. The Stage 3 interpreter stub deliberately does not perform relocations or load libraries. Stage 4 is the first real libc/dynamic-linker test; it is musl-specific and does not establish glibc compatibility.
+The static guest still proves rootfs absolute-path translation separately. The Stage 3 interpreter stub deliberately does not perform relocations or load libraries. Stages 4 and 5 exercise real dynamic linkers and libc implementations; Stage 5 additionally checks an absolute guest-rootfs file open.
 
 **Device verification:** the static Linux guest/rootfs test passed on two reported real-device runs on 2026-12-26. The guest printed `ROOTFS_PATH_TRANSLATION_PASS` and exited 0 after reading the marker through path rewriting. CI build success alone is not treated as runtime verification. This test is not a full chroot, does not validate dynamic glibc, and does not establish Box64/Wine compatibility.
 
 ### Remaining runtime gates
 
 - Run the new static guest/rootfs test on the target Android device.
-- Run the Stage 3 PT_INTERP handoff and Stage 4 musl dynamic-linker/libc stages on the target Android device or ARM64 Android emulator.
-- Validate a minimal glibc rootfs and its required shared libraries for Box64/Wine.
+- Run the Stage 3 PT_INTERP handoff and Stages 4–5 musl/glibc dynamic-linker tests on the target Android device or ARM64 Android emulator.
+- Build and validate Box64 against the glibc runtime, then integrate Wine and its x86-64 guest libraries.
 - Build/test ARM64 Linux Box64 against that rootfs.
 - Build/test Wine and run the repository's x86-64 Windows console and GUI fixtures.
 - Add process lifecycle, storage recovery, and output/input integration tests before broader compatibility claims.
@@ -233,7 +234,7 @@ The candidate workflow now builds and inspects both ARM64 ELF fixtures, checks t
 
 **Scope:** a Stage 3 PASS will prove Android kernel resolution of the packaged loader path, zproot mapping of an app-private freestanding interpreter, and transfer from that interpreter to the original dynamic guest entry point. It still does not prove libc initialization, dynamic symbol relocation, shared-library loading, glibc/musl compatibility, Box64, Wine, or Windows EXE execution. The guest intentionally uses direct Linux syscalls and needs no libc.
 
-**Verification status:** CI built the ARM64 tracer/loader, the freestanding handoff fixture, the pinned musl 1.2.5 runtime, and the dynamically linked C guest. The musl guest was ELF-verified; the current candidate workflow is adding QEMU user-mode execution checks for both the freestanding handoff and real musl guest. Android/ARM64 Android emulator execution remains pending. The next runtime gate after Stage 4 passes on Android is a glibc rootfs for Box64/Wine.
+**Verification status:** CI built the ARM64 tracer/loader, QEMU-executed the freestanding PT_INTERP handoff, built the pinned musl 1.2.5 runtime, and QEMU-executed the dynamically linked musl C guest. Android/ARM64 Android emulator execution remains pending. The glibc dynamic guest and rootfs-path probe are the next candidate gate before Box64.
 
 ## Real musl dynamic-linker and libc smoke stage
 
@@ -242,3 +243,11 @@ The pinned musl source mirror is `ifduyue/musl` at commit `0784374d561435f7c787a
 The C smoke guest is linked with musl's own `Scrt1.o`, `crti.o`, `crtn.o`, and shared `libc.so`. It calls `malloc`, `memcpy`, `strlen`, `strcmp`, and `puts`, then emits `MUSL_DYNAMIC_LIBC_PASS`. Its original PT_INTERP names `/lib/ld-musl-aarch64.so.1`; a separate copy is patched to use the packaged zproot loader through `/proc/self/cwd/libzproot_loader.so` and stored in `nativeLibraryDir`.
 
 This is a musl runtime probe only. It is not a glibc rootfs and does not imply Box64, Wine, or Windows compatibility. The next Android-side test must confirm that zproot can map the real musl loader, that musl can resolve `libc.so` inside the app-private rootfs, and that the C guest exits cleanly.
+
+## glibc dynamic runtime smoke stage
+
+The next candidate stage uses the AArch64 glibc runtime shipped with the pinned Ubuntu cross-toolchain. CI stages the real `ld-linux-aarch64.so.1`, `libc.so.6`, and `libgcc_s.so.1` as regular files under the guest rootfs, then builds a small AArch64 PIE with the matching cross compiler. QEMU user mode must execute it and observe `GLIBC_DYNAMIC_LIBC_PASS` before the fixture is accepted.
+
+The Android app receives the same loader, shared libraries, and guest as assets. A separate pre-patched guest copy in `nativeLibraryDir` points PT_INTERP at the zproot loader through `/proc/self/cwd/libzproot_loader.so`. The app launches it with `--check-rootfs-file`; the guest opens `/etc/pocketwindows-glibc-marker` and emits `GLIBC_ROOTFS_PATH_PASS`. This tests glibc startup and absolute rootfs path rewriting together.
+
+This is a minimal glibc test root, not a complete Debian userspace. It is intended to establish the ARM64 glibc host runtime required by a normal Linux Box64 build. Box64 and Wine remain unintegrated; a successful Stage 5 is not Windows execution.

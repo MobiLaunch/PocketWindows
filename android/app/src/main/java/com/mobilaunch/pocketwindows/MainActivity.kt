@@ -349,7 +349,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Windows execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text(
-                    "Runtime checks cover Android child tracing, static rootfs path translation, a freestanding PT_INTERP handoff, and a real musl dynamic-linker/libc smoke test. Passing them validates the ARM64 Linux path only; glibc, Box64, Wine, and Windows EXE launching are still separate milestones.",
+                    "Runtime checks cover Android child tracing, static rootfs path translation, a freestanding PT_INTERP handoff, and real musl and glibc dynamic-linker/libc smoke tests. Passing them validates the ARM64 Linux runtime path only; Box64, Wine, and Windows EXE launching are still separate milestones.",
                     color = Muted,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -359,7 +359,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
 
         Text("Linux rootfs execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         Text(
-            "Run four bounded checks: launch the tracer against Android's /system/bin/true, verify static ARM64 rootfs path rewriting, hand off a dynamic ELF through a freestanding PT_INTERP stub, then launch a C guest through a real musl dynamic linker and libc. These checks do not yet validate glibc, Box64, Wine, or Windows EXE execution.",
+            "Run five bounded checks: launch the tracer against Android's /system/bin/true, verify static rootfs path rewriting, hand off a dynamic ELF through a freestanding PT_INTERP stub, run a real musl dynamic guest, then run a real glibc dynamic guest that opens an absolute file inside the guest rootfs. These checks do not yet validate Box64, Wine, or Windows EXE execution.",
             color = Muted,
             fontSize = 13.sp,
             lineHeight = 18.sp

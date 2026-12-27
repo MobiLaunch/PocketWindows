@@ -10,22 +10,21 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs four deliberately small gates:
+ * Runs five deliberately small gates:
  * 1. Android-native tracer against /system/bin/true.
- * 2. A static ARM64 Linux guest executable that opens a marker through the
- *    configured rootfs, proving absolute-path rewriting.
- * 3. A pre-patched dynamic ELF whose freestanding interpreter finds AT_ENTRY
- *    and transfers control to the guest's own entry point.
- * 4. A real dynamically linked musl guest that uses libc allocation and stdio.
+ * 2. A static ARM64 Linux guest that exercises absolute-path rewriting.
+ * 3. A freestanding PT_INTERP interpreter-to-guest handoff.
+ * 4. A real musl dynamic linker/libc guest.
+ * 5. A real glibc dynamic linker/libc guest that also opens an absolute
+ *    guest-rootfs path.
  *
- * Stage 3 validates interpreter handoff; Stage 4 validates musl loader/libc
- * startup and shared-library resolution. Neither proves glibc, Box64, Wine,
- * or Windows EXE execution. This is not a chroot or VM.
+ * These gates validate specific ARM64 Linux runtime behavior; they do not
+ * prove Box64, Wine, or Windows EXE execution. This is not a chroot or VM.
  */
 internal object AndroidTracerProbe {
     private const val TIMEOUT_SECONDS = 30L
     private const val MAX_OUTPUT_BYTES = 64 * 1024
-    private const val ROOTFS_NAME = "linux-rootfs-smoke-v2"
+    private const val ROOTFS_NAME = "linux-rootfs-smoke-v3"
     private const val GUEST_MARKER = "ROOTFS_PATH_TRANSLATION_PASS"
 
     suspend fun run(context: Context): String = withContext(Dispatchers.IO) {
@@ -191,9 +190,59 @@ internal object AndroidTracerProbe {
         report.append("Tracer observed musl guest exit 0: $muslChildExited\n")
         report.append("Stage 4 result: ${if (muslPassed) "PASS" else "FAIL"}\n")
         if (muslRun.output.isNotBlank()) report.append("\nMusl loader and guest output:\n${muslRun.output}")
-        report.append("\nA Stage 4 PASS proves the real musl interpreter initialized, resolved its shared libc, and ran the C guest's malloc/string/stdio path. It does not prove glibc, Box64, Wine, or Windows EXE execution.")
+        report.append("\nA Stage 4 PASS proves the real musl interpreter initialized, resolved its shared libc, and ran the C guest's malloc/string/stdio path. It does not prove glibc or Windows execution.")
 
-        val allPassed = guestPassed && interpPassed && muslPassed
+        val glibcGuest = File(nativeDir, "libpw_glibc_dynamic_guest_patched.so")
+        val originalGlibcGuest = File(rootfs, "usr/bin/pw-glibc-dynamic-guest")
+        val glibcLoader = File(rootfs, "lib/ld-linux-aarch64.so.1")
+        val glibcLibc = File(rootfs, "lib/libc.so.6")
+        val glibcLibgcc = File(rootfs, "lib/libgcc_s.so.1")
+        val glibcMarkerFile = File(rootfs, "etc/pocketwindows-glibc-marker")
+        report.append("\nStage 5 — real glibc dynamic linker, libc, and rootfs path\n")
+        report.append("Pre-patched glibc guest executable: ${glibcGuest.isFile && glibcGuest.canExecute()}\n")
+        report.append("Original glibc guest staged in rootfs: ${originalGlibcGuest.isFile}\n")
+        report.append("glibc dynamic linker staged in rootfs: ${glibcLoader.isFile}\n")
+        report.append("glibc shared libc staged in rootfs: ${glibcLibc.isFile}\n")
+        report.append("libgcc runtime staged in rootfs: ${glibcLibgcc.isFile}\n")
+        report.append("Absolute-path marker staged in rootfs: ${glibcMarkerFile.isFile}\n")
+        if (!glibcGuest.isFile || !glibcGuest.canExecute() || !originalGlibcGuest.isFile ||
+            !glibcLoader.isFile || !glibcLibc.isFile || !glibcLibgcc.isFile || !glibcMarkerFile.isFile
+        ) {
+            report.append("Stage 5 result: NOT RUN — one or more glibc runtime files are missing.\n")
+            return@withContext "Result: FAIL\n$report"
+        }
+
+        val glibcRun = runProcess(
+            context = context,
+            logName = "zproot-glibc-dynamic-smoke.log",
+            timeoutSeconds = TIMEOUT_SECONDS,
+            command = listOf(
+                tracer.absolutePath,
+                "--rootfs",
+                rootfs.absolutePath,
+                "--loader",
+                loader.absolutePath,
+                "--patched",
+                "./${glibcGuest.name}",
+                "/usr/bin/pw-glibc-dynamic-guest",
+                "--check-rootfs-file"
+            ),
+            workingDirectory = nativeDir
+        )
+        val glibcMarkerPassed = glibcRun.output.contains("GLIBC_DYNAMIC_LIBC_PASS")
+        val glibcPathPassed = glibcRun.output.contains("GLIBC_ROOTFS_PATH_PASS")
+        val glibcChildExited = glibcRun.output.contains("child exited with 0", ignoreCase = true)
+        val glibcPassed = !glibcRun.timedOut && glibcRun.exitCode == 0 &&
+            glibcMarkerPassed && glibcPathPassed && glibcChildExited
+        report.append("Tracer exit code: ${glibcRun.exitCode}\n")
+        report.append("glibc libc marker observed: $glibcMarkerPassed\n")
+        report.append("Absolute guest-rootfs file opened: $glibcPathPassed\n")
+        report.append("Tracer observed glibc guest exit 0: $glibcChildExited\n")
+        report.append("Stage 5 result: ${if (glibcPassed) "PASS" else "FAIL"}\n")
+        if (glibcRun.output.isNotBlank()) report.append("\nglibc loader and guest output:\n${glibcRun.output}")
+        report.append("\nA Stage 5 PASS proves glibc dynamic startup, shared libc loading, and absolute rootfs file translation for this guest. It is the host-runtime prerequisite for a Linux ARM64 Box64 build; it does not prove Box64, Wine, or Windows EXE execution.")
+
+        val allPassed = guestPassed && interpPassed && muslPassed && glibcPassed
         "Result: ${if (allPassed) "PASS" else "FAIL"}\n$report"
     }
 
@@ -281,7 +330,37 @@ internal object AndroidTracerProbe {
         copyAssetAtomically(
             context,
             "musl-smoke/etc/ld-musl-aarch64.path",
-            File(etc, "ld-musl-aarch64.path")
+            File(etc, "ld-musl-aarch64.path"),
+            File(usrBin, "pw-glibc-dynamic-guest"),
+            File(lib, "ld-linux-aarch64.so.1"),
+            File(lib, "libc.so.6"),
+            File(lib, "libgcc_s.so.1"),
+            File(etc, "pocketwindows-glibc-marker")
+        )
+        copyAssetAtomically(
+            context,
+            "glibc-smoke/usr/bin/pw-glibc-dynamic-guest",
+            File(usrBin, "pw-glibc-dynamic-guest")
+        )
+        copyAssetAtomically(
+            context,
+            "glibc-smoke/lib/ld-linux-aarch64.so.1",
+            File(lib, "ld-linux-aarch64.so.1")
+        )
+        copyAssetAtomically(
+            context,
+            "glibc-smoke/lib/libc.so.6",
+            File(lib, "libc.so.6")
+        )
+        copyAssetAtomically(
+            context,
+            "glibc-smoke/lib/libgcc_s.so.1",
+            File(lib, "libgcc_s.so.1")
+        )
+        copyAssetAtomically(
+            context,
+            "glibc-smoke/etc/pocketwindows-glibc-marker",
+            File(etc, "pocketwindows-glibc-marker")
         )
         val marker = File(etc, "pocketwindows-rootfs-marker")
         if (!marker.isFile || marker.length() == 0L) {
