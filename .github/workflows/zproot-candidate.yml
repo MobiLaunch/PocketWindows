@@ -61,13 +61,14 @@ jobs:
           python3 -m unittest samples.test_patch_elf_interp
 
           echo "Building dynamic AArch64 guest fixture"
-          zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie \
+          zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie -dynamic \
             -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
             -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
             samples/pt_interp_probe_guest.S -o build/pt-interp/guest
           test -s build/pt-interp/guest
           readelf -h build/pt-interp/guest > build/pt-interp/guest.header.txt
           readelf -l build/pt-interp/guest > build/pt-interp/guest.program-headers.txt
+          cat build/pt-interp/guest.program-headers.txt
           grep -E 'Class:[[:space:]]+ELF64' build/pt-interp/guest.header.txt
           grep -E 'Type:[[:space:]]+DYN' build/pt-interp/guest.header.txt
           grep -E 'Machine:[[:space:]]+AArch64' build/pt-interp/guest.header.txt
@@ -80,8 +81,9 @@ jobs:
           test -s build/pt-interp/interpreter.so
           readelf -h build/pt-interp/interpreter.so > build/pt-interp/interpreter.header.txt
           readelf -l build/pt-interp/interpreter.so > build/pt-interp/interpreter.program-headers.txt
-          grep -F 'Type:                              DYN' build/pt-interp/interpreter.header.txt
-          grep -F 'Machine:                           AArch64' build/pt-interp/interpreter.header.txt
+          cat build/pt-interp/interpreter.program-headers.txt
+          grep -E 'Type:[[:space:]]+DYN' build/pt-interp/interpreter.header.txt
+          grep -E 'Machine:[[:space:]]+AArch64' build/pt-interp/interpreter.header.txt
           grep -F 'LOAD' build/pt-interp/interpreter.program-headers.txt
           if grep -F 'INTERP' build/pt-interp/interpreter.program-headers.txt; then
             echo "The freestanding test interpreter must not have its own PT_INTERP."
