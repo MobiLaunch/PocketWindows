@@ -60,8 +60,14 @@ jobs:
           mkdir -p build/pt-interp
           python3 -m unittest samples.test_patch_elf_interp
 
+          echo "Building test-only shared dependency"
+          zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
+            -Wl,--build-id=none -Wl,-soname,libpw_probe_dependency.so \
+            samples/pt_interp_probe_dependency.S -o build/pt-interp/libpw_probe_dependency.so
+
           echo "Building dynamic AArch64 guest fixture"
           zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie -dynamic \
+            -Lbuild/pt-interp -Wl,--no-as-needed -l:libpw_probe_dependency.so \
             -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
             -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
             samples/pt_interp_probe_guest.S -o build/pt-interp/guest
@@ -73,6 +79,8 @@ jobs:
           grep -E 'Type:[[:space:]]+DYN' build/pt-interp/guest.header.txt
           grep -E 'Machine:[[:space:]]+AArch64' build/pt-interp/guest.header.txt
           grep -F '/lib/ld-musl-aarch64.so.1' build/pt-interp/guest.program-headers.txt
+          readelf -d build/pt-interp/guest > build/pt-interp/guest.dynamic.txt
+          grep -F 'libpw_probe_dependency.so' build/pt-interp/guest.dynamic.txt
 
           echo "Building freestanding ET_DYN interpreter fixture"
           zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
