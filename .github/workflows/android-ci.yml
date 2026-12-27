@@ -2,19 +2,27 @@ name: Android CI
 
 on:
   push:
-    branches: [main, "feature/android-ptrace-probe", "feature/arm64-wine-runtime-evaluation"]
+    # Feature branches are validated by their PR quick-check. Full builds are
+    # reserved for main or an explicit workflow_dispatch.
+    branches: [main]
     paths:
       - "android/**"
       - "samples/**"
-      - "docs/**"
       - "runtime/**"
       - ".github/workflows/android-ci.yml"
   pull_request:
     paths:
       - "android/**"
       - "samples/**"
+      - "runtime/**"
       - ".github/workflows/android-ci.yml"
   workflow_dispatch:
+    inputs:
+      run_emulator:
+        description: "Run the expensive Android ARM64 emulator smoke test"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: pocketwindows-${{ github.workflow }}-${{ github.ref }}
@@ -23,8 +31,45 @@ concurrency:
 permissions:
   contents: read
 
+# Pull requests get fast Kotlin/JVM feedback. Native toolchain setup, APK
+# assembly, and artifact production run on main or explicit manual dispatches.
 jobs:
+  quick-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ""
+
+      # The Android Gradle module declares pinned NDK/CMake versions even
+      # for JVM test task configuration; install them without building zproot.
+      - name: Install pinned NDK and CMake
+        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Unit-test ELF PT_INTERP fixture patcher
+        run: python3 -m unittest samples.test_patch_elf_interp
+
+      - name: Run JVM unit tests
+        run: gradle -p android :app:testDebugUnitTest
+
   assemble:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -51,10 +96,45 @@ jobs:
           ref: 1bec256b6a0f161139a5f62ae98181d9f66154c4
           path: external/zproot
 
+      - name: Check out pinned musl source
+        uses: actions/checkout@v4
+        with:
+          repository: ifduyue/musl
+          ref: 0784374d561435f7c787a555aeab8ede699ed298
+          path: external/musl
+
+      - name: Cache Zig build dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/zig
+            external/zproot/.zig-cache
+          key: zig-${{ runner.os }}-zproot-1bec256b6a0f161139a5f62ae98181d9f66154c4-v1
+          restore-keys: |
+            zig-${{ runner.os }}-zproot-
+
       - name: Set up Zig
         uses: mlugg/setup-zig@v2
         with:
           version: 0.16.0
+
+      - name: Install AArch64 musl cross-build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Read cross-compiler version
+        id: cross-gcc
+        run: echo "version=$(aarch64-linux-gnu-gcc -dumpversion)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pinned musl build objects
+        uses: actions/cache@v4
+        with:
+          path: |
+            external/musl/obj
+            external/musl/lib
+            external/musl/config.mak
+          key: musl-aarch64-0784374-${{ runner.os }}-${{ steps.cross-gcc.outputs.version }}
 
       - name: Test and build Android ARM64 tracer
         working-directory: external/zproot
@@ -70,6 +150,116 @@ jobs:
           cp LICENSE ../../android/app/src/main/assets/licenses/zproot-MIT.txt
           chmod 0755 ../../android/app/src/main/jniLibs/arm64-v8a/libzproot*.so
 
+      - name: Build pinned musl runtime and dynamic guest
+        run: |
+          set -euo pipefail
+          mkdir -p build/musl-root/usr/bin android/app/src/main/jniLibs/arm64-v8a
+          (
+            cd external/musl
+            ./configure CC=aarch64-linux-gnu-gcc \
+              AR=aarch64-linux-gnu-ar RANLIB=aarch64-linux-gnu-ranlib \
+              CROSS_COMPILE=aarch64-linux-gnu- LIBCC="-lgcc -lgcc_eh" \
+              --target=aarch64-linux-musl --prefix=/usr \
+              --libdir=/lib --syslibdir=/lib --disable-wrapper
+            make -j2
+          )
+
+          mkdir -p build/musl-root/usr/include/bits build/musl-root/lib
+          cp -a external/musl/include/. build/musl-root/usr/include/
+          cp -a external/musl/arch/aarch64/bits/. build/musl-root/usr/include/bits/
+          cp -a external/musl/arch/generic/bits/. build/musl-root/usr/include/bits/
+          cp -a external/musl/obj/include/bits/. build/musl-root/usr/include/bits/
+          cp external/musl/lib/libc.so build/musl-root/lib/libc.so
+          cp external/musl/lib/*.o build/musl-root/lib/
+          cp external/musl/lib/libc.so build/musl-root/lib/ld-musl-aarch64.so.1
+
+          aarch64-linux-gnu-gcc -nostdinc -nostdlib -fPIE -pie \
+            -I"$PWD/build/musl-root/usr/include" \
+            -L"$PWD/build/musl-root/lib" \
+            -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-rpath,/lib \
+            "$PWD/build/musl-root/lib/Scrt1.o" \
+            "$PWD/build/musl-root/lib/crti.o" \
+            samples/musl_dynamic_smoke.c -lc -lgcc -lgcc_eh \
+            "$PWD/build/musl-root/lib/crtn.o" \
+            -o build/musl-root/usr/bin/pw-musl-dynamic-guest
+
+          readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Type:.*DYN'
+          readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Machine:.*AArch64'
+          readelf -h build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
+          readelf -d build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'NEEDED.*libc.so'
+
+          mkdir -p android/app/src/main/assets/musl-smoke/lib \
+            android/app/src/main/assets/musl-smoke/etc \
+            android/app/src/main/assets/musl-smoke/usr/bin \
+            android/app/src/main/assets/licenses
+          cp build/musl-root/lib/ld-musl-aarch64.so.1 \
+            android/app/src/main/assets/musl-smoke/lib/ld-musl-aarch64.so.1
+          cp build/musl-root/lib/libc.so \
+            android/app/src/main/assets/musl-smoke/lib/libc.so
+          cp build/musl-root/usr/bin/pw-musl-dynamic-guest \
+            android/app/src/main/assets/musl-smoke/usr/bin/pw-musl-dynamic-guest
+          printf '/lib:/usr/lib\n' > android/app/src/main/assets/musl-smoke/etc/ld-musl-aarch64.path
+          cp external/musl/COPYRIGHT android/app/src/main/assets/licenses/musl-MIT.txt
+
+          python3 samples/patch_elf_interp.py \
+            build/musl-root/usr/bin/pw-musl-dynamic-guest \
+            build/musl-root/usr/bin/pw-musl-dynamic-guest.patched \
+            /proc/self/cwd/libzproot_loader.so
+          readelf -l build/musl-root/usr/bin/pw-musl-dynamic-guest.patched | \
+            grep -Fq '/proc/self/cwd/libzproot_loader.so'
+          cp build/musl-root/usr/bin/pw-musl-dynamic-guest.patched \
+            android/app/src/main/jniLibs/arm64-v8a/libpw_musl_dynamic_guest_patched.so
+          chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_musl_dynamic_guest_patched.so
+
+      - name: Build glibc runtime and dynamic guest assets
+        run: |
+          set -euo pipefail
+          SYSROOT="/usr/aarch64-linux-gnu"
+          test -d "$SYSROOT"
+          LOADER="$(find "$SYSROOT" -name 'ld-linux-aarch64.so.1' \( -type f -o -type l \) -print -quit)"
+          LIBC="$(find "$SYSROOT" -name 'libc.so.6' \( -type f -o -type l \) -print -quit)"
+          printf 'AArch64 sysroot: %s\nLoader: %s\nLibc: %s\n' "$SYSROOT" "$LOADER" "$LIBC"
+          LIBGCC="$(aarch64-linux-gnu-gcc -print-file-name=libgcc_s.so.1)"
+          test -n "$LOADER" && test -f "$LOADER"
+          test -n "$LIBC" && test -f "$LIBC"
+          test -n "$LIBGCC" && test -f "$LIBGCC"
+
+          mkdir -p build/glibc-rootfs/lib build/glibc-rootfs/usr/bin \
+            android/app/src/main/assets/glibc-smoke/lib \
+            android/app/src/main/assets/glibc-smoke/etc \
+            android/app/src/main/assets/glibc-smoke/usr/bin
+          cp -L "$LOADER" build/glibc-rootfs/lib/ld-linux-aarch64.so.1
+          cp -L "$LIBC" build/glibc-rootfs/lib/libc.so.6
+          cp -L "$LIBGCC" build/glibc-rootfs/lib/libgcc_s.so.1
+          printf 'glibc-rootfs-ok\n' > android/app/src/main/assets/glibc-smoke/etc/pocketwindows-glibc-marker
+
+          aarch64-linux-gnu-gcc -O2 samples/glibc_dynamic_smoke.c \
+            -o build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest
+          readelf -h build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -Fq '/lib/ld-linux-aarch64.so.1'
+          readelf -d build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -q 'NEEDED.*libc.so.6'
+
+          cp build/glibc-rootfs/lib/ld-linux-aarch64.so.1 \
+            android/app/src/main/assets/glibc-smoke/lib/ld-linux-aarch64.so.1
+          cp build/glibc-rootfs/lib/libc.so.6 \
+            android/app/src/main/assets/glibc-smoke/lib/libc.so.6
+          cp build/glibc-rootfs/lib/libgcc_s.so.1 \
+            android/app/src/main/assets/glibc-smoke/lib/libgcc_s.so.1
+          cp build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest \
+            android/app/src/main/assets/glibc-smoke/usr/bin/pw-glibc-dynamic-guest
+
+          python3 samples/patch_elf_interp.py \
+            build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest \
+            build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest.patched \
+            /proc/self/cwd/libzproot_loader.so
+          readelf -l build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest.patched | \
+            grep -Fq '/proc/self/cwd/libzproot_loader.so'
+          cp build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest.patched \
+            android/app/src/main/jniLibs/arm64-v8a/libpw_glibc_dynamic_guest_patched.so
+          chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_glibc_dynamic_guest_patched.so
+
+
       - name: Build and verify static ARM64 Linux rootfs guest fixture
         run: |
           mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/rootfs-smoke/etc
@@ -82,6 +272,55 @@ jobs:
           fi
           printf 'POCKETWINDOWS_ROOTFS_V1\n' > android/app/src/main/assets/rootfs-smoke/etc/pocketwindows-rootfs-marker
           chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so
+
+      - name: Unit-test ELF PT_INTERP fixture patcher
+        run: python3 -m unittest samples.test_patch_elf_interp
+
+      - name: Build isolated ARM64 PT_INTERP loader-mapping fixture
+        run: |
+          set -euo pipefail
+          mkdir -p build/pt-interp android/app/src/main/assets/pt-interp-smoke/usr/bin
+          mkdir -p android/app/src/main/assets/pt-interp-smoke/lib
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+
+          # Force LLD to emit DT_NEEDED and PT_INTERP. The freestanding
+          # interpreter below deliberately does not load this test dependency.
+          zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
+            -Wl,--build-id=none -Wl,-soname,libpw_probe_dependency.so \
+            samples/pt_interp_probe_dependency.S -o build/pt-interp/libpw_probe_dependency.so
+
+          # The original guest remains data in the private rootfs. zproot reads
+          # its PT_INTERP, then --patched redirects execve to the packaged copy.
+          zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie -dynamic \
+            -L"$PWD/build/pt-interp" -Wl,--no-as-needed -lpw_probe_dependency \
+            -Wl,--dynamic-linker=/lib/ld-pw-interp-test.so -Wl,-e,_start \
+            -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+            samples/pt_interp_probe_guest.S -o build/pt-interp/guest
+
+          # This freestanding ET_DYN stub is the guest's real interpreter for
+          # this test. It only prints a marker and exits; it is not libc.
+          zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
+            -Wl,-e,_start -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+            samples/pt_interp_probe_interpreter.S -o build/pt-interp/interpreter.so
+
+          readelf -h build/pt-interp/guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/pt-interp/guest | grep -Fq '/lib/ld-pw-interp-test.so'
+          readelf -h build/pt-interp/interpreter.so | grep -q 'Type:.*DYN'
+          readelf -h build/pt-interp/interpreter.so | grep -q 'Machine:.*AArch64'
+          readelf -l build/pt-interp/interpreter.so | grep -q 'LOAD'
+
+          cp build/pt-interp/guest android/app/src/main/assets/pt-interp-smoke/usr/bin/pw-pt-interp-guest
+          cp build/pt-interp/interpreter.so android/app/src/main/assets/pt-interp-smoke/lib/ld-pw-interp-test.so
+
+          # /proc/self/cwd is intentionally a runtime-resolved path: it points
+          # to this child process's nativeLibraryDir working directory. This
+          # tests whether Android permits it as PT_INTERP; it is not assumed.
+          python3 samples/patch_elf_interp.py build/pt-interp/guest \
+            build/pt-interp/guest.patched /proc/self/cwd/libzproot_loader.so
+          readelf -l build/pt-interp/guest.patched | grep -Fq '/proc/self/cwd/libzproot_loader.so'
+          cp build/pt-interp/guest.patched android/app/src/main/jniLibs/arm64-v8a/libpw_pt_interp_guest_patched.so
+          chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_pt_interp_guest_patched.so
+          file build/pt-interp/guest build/pt-interp/interpreter.so build/pt-interp/guest.patched
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -151,7 +390,8 @@ jobs:
           retention-days: 14
 
   android-arm64-emulator:
-    # Reuse the APK from the normal build; only the Android runtime test runs on Apple Silicon.
+    # The emulator is a manual, expensive integration gate, not a per-commit job.
+    if: github.event_name == 'workflow_dispatch' && inputs.run_emulator
     needs: assemble
     runs-on: macos-26
     timeout-minutes: 45
@@ -219,9 +459,6 @@ jobs:
             > build/emulator/emulator.log 2>&1 &
           emulator_pid=$!
 
-          # Hosted macOS runners may expose Apple Silicon without a usable nested
-          # Hypervisor.framework. Detect that known host limitation immediately
-          # instead of waiting 15 minutes for ADB; do not report it as an app test.
           for attempt in $(seq 1 180); do
             if adb devices | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then break; fi
             if ! kill -0 "$emulator_pid" 2>/dev/null; then
@@ -305,27 +542,27 @@ jobs:
           time.sleep(2)
 
           nodes = dump_nodes()
-          run_button = find_node(nodes, "Run Linux rootfs smoke test")
+          run_button = find_node(nodes, "Run Linux runtime tests")
           if run_button is None:
-              raise RuntimeError("Linux rootfs smoke-test button was not present on Runtime screen.")
+              raise RuntimeError("Linux runtime-test button was not present on Runtime screen.")
           tap_node(run_button)
 
-          deadline = time.time() + 75
+          deadline = time.time() + 240
           last_text = ""
           while time.time() < deadline:
               time.sleep(3)
               nodes = dump_nodes()
               last_text = "\n".join(n.attrib.get("text", "") for n in nodes)
               if "Result: PASS" in last_text:
-                  print("ANDROID ARM64 EMULATOR LINUX ROOTFS: PASS")
+                  print("ANDROID ARM64 EMULATOR LINUX RUNTIME: PASS")
                   print(last_text)
                   raise SystemExit(0)
               if "Result: FAIL" in last_text or "timed out" in last_text.lower():
-                  print("ANDROID ARM64 EMULATOR LINUX ROOTFS: FAIL")
+                  print("ANDROID ARM64 EMULATOR LINUX RUNTIME: FAIL")
                   print(last_text)
                   raise SystemExit(1)
 
-          print("ANDROID ARM64 EMULATOR LINUX ROOTFS: TIMEOUT")
+          print("ANDROID ARM64 EMULATOR LINUX RUNTIME: TIMEOUT")
           print(last_text)
           raise SystemExit(1)
           PY

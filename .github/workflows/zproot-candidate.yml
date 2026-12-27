@@ -5,10 +5,12 @@ on:
     branches: ["feature/android-ptrace-probe"]
     paths:
       - "runtime/**"
+      - "samples/**"
       - ".github/workflows/zproot-candidate.yml"
   pull_request:
     paths:
       - "runtime/**"
+      - "samples/**"
       - ".github/workflows/zproot-candidate.yml"
   workflow_dispatch:
 
@@ -33,10 +35,42 @@ jobs:
           ref: 1bec256b6a0f161139a5f62ae98181d9f66154c4
           path: external/zproot
 
+      - name: Check out pinned musl source
+        uses: actions/checkout@v4
+        with:
+          repository: ifduyue/musl
+          ref: 0784374d561435f7c787a555aeab8ede699ed298
+          path: external/musl
+
+      - name: Check out pinned Box64 source
+        uses: actions/checkout@v4
+        with:
+          repository: ptitSeb/box64
+          ref: e2738036495d00516e805ff6430075d83ec78b87
+          path: external/box64
+
       - name: Set up Zig
         uses: mlugg/setup-zig@v2
         with:
           version: 0.16.0
+
+      - name: Install AArch64 musl cross-build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu qemu-user cmake ninja-build
+
+      - name: Read cross-compiler version
+        id: cross-gcc
+        run: echo "version=$(aarch64-linux-gnu-gcc -dumpversion)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pinned musl build objects
+        uses: actions/cache@v4
+        with:
+          path: |
+            external/musl/obj
+            external/musl/lib
+            external/musl/config.mak
+          key: musl-aarch64-0784374-${{ runner.os }}-${{ steps.cross-gcc.outputs.version }}
 
       - name: Run zproot unit tests
         working-directory: external/zproot
@@ -51,6 +85,228 @@ jobs:
       - name: Cross-build Android ARM64 tracer and loader
         working-directory: external/zproot
         run: zig build -Dtarget=aarch64-linux-android -Doptimize=ReleaseSafe
+
+      - name: Build and verify dynamic PT_INTERP handoff fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p build/pt-interp
+          python3 -m unittest samples.test_patch_elf_interp
+
+          echo "Building test-only shared dependency"
+          zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
+            -Wl,--build-id=none -Wl,-soname,libpw_probe_dependency.so \
+            samples/pt_interp_probe_dependency.S -o build/pt-interp/libpw_probe_dependency.so
+
+          echo "Building dynamic AArch64 guest fixture"
+          zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie -dynamic \
+            -L"$PWD/build/pt-interp" -Wl,--no-as-needed -lpw_probe_dependency \
+            -Wl,--dynamic-linker=/lib/ld-pw-interp-test.so -Wl,-e,_start \
+            -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+            samples/pt_interp_probe_guest.S -o build/pt-interp/guest
+          test -s build/pt-interp/guest
+          readelf -h build/pt-interp/guest > build/pt-interp/guest.header.txt
+          readelf -l build/pt-interp/guest > build/pt-interp/guest.program-headers.txt
+          cat build/pt-interp/guest.program-headers.txt
+          grep -E 'Class:[[:space:]]+ELF64' build/pt-interp/guest.header.txt
+          grep -E 'Type:[[:space:]]+DYN' build/pt-interp/guest.header.txt
+          grep -E 'Machine:[[:space:]]+AArch64' build/pt-interp/guest.header.txt
+          grep -F '/lib/ld-pw-interp-test.so' build/pt-interp/guest.program-headers.txt
+          readelf -d build/pt-interp/guest > build/pt-interp/guest.dynamic.txt
+          grep -F 'libpw_probe_dependency.so' build/pt-interp/guest.dynamic.txt
+
+          echo "Building freestanding ET_DYN interpreter fixture"
+          zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
+            -Wl,-e,_start -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+            samples/pt_interp_probe_interpreter.S -o build/pt-interp/interpreter.so
+          test -s build/pt-interp/interpreter.so
+          readelf -h build/pt-interp/interpreter.so > build/pt-interp/interpreter.header.txt
+          readelf -l build/pt-interp/interpreter.so > build/pt-interp/interpreter.program-headers.txt
+          cat build/pt-interp/interpreter.program-headers.txt
+          grep -E 'Type:[[:space:]]+DYN' build/pt-interp/interpreter.header.txt
+          grep -E 'Machine:[[:space:]]+AArch64' build/pt-interp/interpreter.header.txt
+          grep -F 'LOAD' build/pt-interp/interpreter.program-headers.txt
+          if grep -F 'INTERP' build/pt-interp/interpreter.program-headers.txt; then
+            echo "The freestanding test interpreter must not have its own PT_INTERP."
+            exit 1
+          fi
+
+          echo "Executing freestanding interpreter-to-guest handoff under AArch64 QEMU"
+          mkdir -p build/pt-interp-rootfs/lib build/pt-interp-rootfs/usr/bin
+          cp build/pt-interp/interpreter.so build/pt-interp-rootfs/lib/ld-pw-interp-test.so
+          cp build/pt-interp/guest build/pt-interp-rootfs/usr/bin/pw-pt-interp-guest
+          qemu-aarch64 -L "$PWD/build/pt-interp-rootfs" \
+            "$PWD/build/pt-interp-rootfs/usr/bin/pw-pt-interp-guest" \
+            | tee build/pt-interp/qemu-handoff.log
+          grep -F 'PT_INTERP_INTERPRETER_ENTRY_PASS' build/pt-interp/qemu-handoff.log
+          grep -F 'DYNAMIC_GUEST_ENTRY_PASS' build/pt-interp/qemu-handoff.log
+
+          echo "Patching PT_INTERP to the runtime-resolved Android loader path"
+          python3 samples/patch_elf_interp.py build/pt-interp/guest \
+            build/pt-interp/guest.patched /proc/self/cwd/libzproot_loader.so
+          readelf -l build/pt-interp/guest.patched > build/pt-interp/guest-patched.program-headers.txt
+          grep -F '/proc/self/cwd/libzproot_loader.so' build/pt-interp/guest-patched.program-headers.txt
+          file build/pt-interp/guest build/pt-interp/interpreter.so build/pt-interp/guest.patched
+
+      - name: Build pinned ARM64 musl dynamic runtime and guest
+        run: |
+          set -euo pipefail
+          mkdir -p build/musl-root/usr/bin
+          (
+            cd external/musl
+            CC=aarch64-linux-gnu-gcc \
+              AR=aarch64-linux-gnu-ar RANLIB=aarch64-linux-gnu-ranlib \
+              CROSS_COMPILE=aarch64-linux-gnu- LIBCC="-lgcc -lgcc_eh" \
+              ./configure --target=aarch64-linux-musl --prefix=/usr \
+                --libdir=/lib --syslibdir=/lib --disable-wrapper
+            make -j2
+          )
+
+          # Stage headers and generated ABI files without host install wrappers.
+          mkdir -p build/musl-root/usr/include/bits build/musl-root/lib
+          cp -a external/musl/include/. build/musl-root/usr/include/
+          cp -a external/musl/arch/aarch64/bits/. build/musl-root/usr/include/bits/
+          cp -a external/musl/arch/generic/bits/. build/musl-root/usr/include/bits/
+          cp -a external/musl/obj/include/bits/. build/musl-root/usr/include/bits/
+
+          # The app needs libc, the interpreter and musl CRT startup objects.
+          cp external/musl/lib/libc.so build/musl-root/lib/libc.so
+          cp external/musl/lib/*.o build/musl-root/lib/
+          # musl's loader is normally an absolute symlink to /lib/libc.so.
+          # zproot is not a chroot, so store the loader as a real rootfs file.
+          cp external/musl/lib/libc.so build/musl-root/lib/ld-musl-aarch64.so.1
+
+          test -s build/musl-root/usr/include/stdio.h
+          test -s build/musl-root/usr/include/bits/alltypes.h
+          test -s build/musl-root/usr/include/bits/syscall.h
+
+          test -s build/musl-root/lib/libc.so
+          test -e build/musl-root/lib/ld-musl-aarch64.so.1
+          aarch64-linux-gnu-gcc -nostdinc -nostdlib -fPIE -pie \
+            -I"$PWD/build/musl-root/usr/include" \
+            -L"$PWD/build/musl-root/lib" \
+            -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-rpath,/lib \
+            "$PWD/build/musl-root/lib/Scrt1.o" \
+            "$PWD/build/musl-root/lib/crti.o" \
+            samples/musl_dynamic_smoke.c -lc -lgcc -lgcc_eh \
+            "$PWD/build/musl-root/lib/crtn.o" \
+            -o build/musl-root/usr/bin/pw-musl-dynamic-guest
+
+          readelf -h build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
+          readelf -d build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'NEEDED.*libc.so'
+          readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Type:.*DYN'
+          readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Machine:.*AArch64'
+          readelf -d build/musl-root/lib/libc.so > build/musl-root/lib/libc.dynamic.txt
+          if grep -F 'NEEDED' build/musl-root/lib/libc.dynamic.txt; then
+            echo "The musl libc fixture must not depend on a host shared runtime."
+            exit 1
+          fi
+          file build/musl-root/lib/ld-musl-aarch64.so.1 build/musl-root/lib/libc.so build/musl-root/usr/bin/pw-musl-dynamic-guest
+
+          echo "Executing the real musl guest under AArch64 QEMU user mode"
+          qemu-aarch64 -L "$PWD/build/musl-root" \
+            "$PWD/build/musl-root/usr/bin/pw-musl-dynamic-guest" \
+            | tee build/musl-root/musl-smoke.log
+          grep -F 'MUSL_DYNAMIC_LIBC_PASS' build/musl-root/musl-smoke.log
+
+      - name: Build and QEMU-test glibc dynamic guest
+        run: |
+          set -euo pipefail
+          SYSROOT="/usr/aarch64-linux-gnu"
+          test -d "$SYSROOT"
+          LOADER="$(find "$SYSROOT" -name 'ld-linux-aarch64.so.1' \( -type f -o -type l \) -print -quit)"
+          LIBC="$(find "$SYSROOT" -name 'libc.so.6' \( -type f -o -type l \) -print -quit)"
+          printf 'AArch64 sysroot: %s\nLoader: %s\nLibc: %s\n' "$SYSROOT" "$LOADER" "$LIBC"
+          LIBGCC="$(aarch64-linux-gnu-gcc -print-file-name=libgcc_s.so.1)"
+          test -n "$LOADER" && test -f "$LOADER"
+          test -n "$LIBC" && test -f "$LIBC"
+          test -n "$LIBGCC" && test -f "$LIBGCC"
+
+          mkdir -p build/glibc-rootfs/lib build/glibc-rootfs/usr/bin
+          cp -L "$LOADER" build/glibc-rootfs/lib/ld-linux-aarch64.so.1
+          cp -L "$LIBC" build/glibc-rootfs/lib/libc.so.6
+          cp -L "$LIBGCC" build/glibc-rootfs/lib/libgcc_s.so.1
+
+          aarch64-linux-gnu-gcc -O2 samples/glibc_dynamic_smoke.c \
+            -o build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest
+          readelf -h build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -Fq '/lib/ld-linux-aarch64.so.1'
+          readelf -d build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest | grep -q 'NEEDED.*libc.so.6'
+          readelf -h build/glibc-rootfs/lib/ld-linux-aarch64.so.1 | grep -q 'Machine:.*AArch64'
+
+          echo "Executing glibc dynamic guest under AArch64 QEMU user mode"
+          set +e
+          timeout 30s qemu-aarch64 -strace -L "$PWD/build/glibc-rootfs" \
+            "$PWD/build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest" \
+            > build/glibc-rootfs/glibc-smoke.log 2>&1
+          qemu_status=$?
+          set -e
+          tail -n 100 build/glibc-rootfs/glibc-smoke.log
+          if [ "$qemu_status" -ne 0 ]; then
+            echo "glibc QEMU smoke exited with status $qemu_status"
+            exit "$qemu_status"
+          fi
+          grep -F 'GLIBC_DYNAMIC_LIBC_PASS' build/glibc-rootfs/glibc-smoke.log
+
+      - name: Build and QEMU-test Box64 x86-64 Linux guest
+        run: |
+          set -euo pipefail
+          cat > build/aarch64-linux-gnu-toolchain.cmake <<'EOF'
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_ASM_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+          EOF
+
+          cmake -S external/box64 -B build/box64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/build/aarch64-linux-gnu-toolchain.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DARM64=ON -DARM_DYNAREC=ON -DBOX32=OFF -DBOX32_BINFMT=OFF \
+            -DSTATICBUILD=OFF
+          cmake --build build/box64 --parallel 4
+
+          BOX64_BIN="$(find build/box64 -type f -name box64 -perm -111 -print -quit)"
+          test -n "$BOX64_BIN" && test -x "$BOX64_BIN"
+          readelf -h "$BOX64_BIN" | grep -q 'Machine:.*AArch64'
+          readelf -l "$BOX64_BIN" | grep -Fq '/lib/ld-linux-aarch64.so.1'
+
+          # Stage every direct ARM64 shared dependency from the same cross
+          # sysroot into the minimal glibc root used by the QEMU smoke test.
+          while IFS= read -r soname; do
+            [ -n "$soname" ] || continue
+            source="$(find /usr/aarch64-linux-gnu /usr/lib/gcc-cross/aarch64-linux-gnu \
+              -name "$soname" \( -type f -o -type l \) -print -quit)"
+            if [ -z "$source" ]; then
+              echo "Missing Box64 ARM64 dependency: $soname"
+              exit 1
+            fi
+            cp -L "$source" "build/glibc-rootfs/lib/$soname"
+          done < <(readelf -d "$BOX64_BIN" | awk -F'[][]' '/Shared library/ {print $2}')
+
+          mkdir -p build/box64-rootfs/usr/bin
+          gcc -O2 -static -no-pie samples/box64_linux_smoke.c \
+            -o build/box64-rootfs/usr/bin/pw-box64-x86_64-guest
+          readelf -h build/box64-rootfs/usr/bin/pw-box64-x86_64-guest | grep -q 'Machine:.*Advanced Micro Devices X86-64'
+
+          echo "Running ARM64 Box64 under QEMU against a static x86-64 Linux guest"
+          set +e
+          BOX64_DYNAREC=1 timeout -k 5s 120s qemu-aarch64 -strace \
+            -L "$PWD/build/glibc-rootfs" \
+            "$PWD/$BOX64_BIN" "$PWD/build/box64-rootfs/usr/bin/pw-box64-x86_64-guest" \
+            > build/box64/box64-smoke.log 2>&1
+          box64_status=$?
+          set -e
+          tail -n 100 build/box64/box64-smoke.log
+          if [ "$box64_status" -ne 0 ]; then
+            echo "Box64 QEMU smoke exited with status $box64_status"
+            exit "$box64_status"
+          fi
+          grep -F 'BOX64_X86_64_LINUX_PASS' build/box64/box64-smoke.log
 
       - name: Verify and package candidate
         working-directory: external/zproot
