@@ -4,6 +4,7 @@ on:
   push:
     # Feature branches are validated by their PR quick-check. Full builds are
     # reserved for main or an explicit workflow_dispatch.
+    branches: [main]
     paths:
       - "android/**"
       - "samples/**"
