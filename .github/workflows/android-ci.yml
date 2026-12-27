@@ -257,8 +257,7 @@ jobs:
             android/app/src/main/jniLibs/arm64-v8a/libpw_glibc_dynamic_guest_patched.so
           chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_glibc_dynamic_guest_patched.so
 
-          GLIBC_PACKAGE="$(dpkg -S "$(readlink -f "$LIBC")" | head -n1 | cut -d: -f1)"
-          GLIBC_COPYRIGHT="$(dpkg -L "$GLIBC_PACKAGE" | grep '/copyright
+
           mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/assets/rootfs-smoke/etc
           zig cc -target aarch64-linux-musl -O2 -static samples/rootfs_smoke.c -o android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so
           file android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so
@@ -574,8 +573,6 @@ jobs:
             build/emulator/window.xml
           if-no-files-found: ignore
           retention-days: 14
- | head -n1)"
-          cp "$GLIBC_COPYRIGHT" android/app/src/main/assets/licenses/glibc-copyright.txt
 
       - name: Build and verify static ARM64 Linux rootfs guest fixture
         run: |
