@@ -112,12 +112,12 @@ The current build has no Wine desktop session, no guest-window enumeration, and 
 
 ## Implemented pure input/session primitives (2026-12-27)
 
-The Android source now contains `GuestViewport`, `DesktopSessionReducer`, `GuestInputController`, and `TouchMouseMapper` with JVM unit tests.
+The Android source now contains `GuestViewport`, `DesktopSessionReducer`, `GuestInputController`, and `TouchMouseMapper` with JVM unit tests, plus an Android `DesktopInputView` adapter.
 
 - `GuestViewport` maps viewport-local physical pixels to guest pixels and rejects points outside the content rectangle.
 - `DesktopSessionReducer` rejects invalid lifecycle transitions. A session becomes Running only after both process startup and display attachment; display loss moves a running session to Paused.
 - `GuestInputController` emits typed pointer, button, key, text, and wheel events. It suppresses duplicate down/up transitions and provides `cancelAll()`, which releases held mouse buttons and keys in reverse press order.
 - Text input remains distinct from physical key events, so Unicode/IME input does not get incorrectly synthesized as key codes.
-- The current controller is a tested model only. It is not yet connected to a guest process, Wine window backend, or Android touch surface.
+- `DesktopInputView` adapts Android touch, mouse buttons/wheel/hover, hardware key events, and IME text commits into the typed controller events. It cancels active gestures on multi-touch, focus loss, and view detachment. Its dispatch callback is supplied by the future guest-session owner.\n- Android key codes remain Android key codes at this boundary; a guest backend must translate them to the guest OS key representation rather than assuming numeric equivalence with Win32 virtual keys.\n- The view is not yet mounted over a guest display, and its dispatch callback is not connected to a guest process or Wine window backend. Android device-level input delivery still requires instrumentation on the target device.
 
 CI must pass the JVM unit tests before these primitives are considered build-verified. Device instrumentation is still required before claiming correct Android event delivery.
