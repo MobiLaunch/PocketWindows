@@ -5,6 +5,7 @@ on:
     branches: ["feature/android-ptrace-probe"]
     paths:
       - "runtime/**"
+      - "samples/**"
       - ".github/workflows/zproot-candidate.yml"
   pull_request:
     paths:
@@ -51,6 +52,38 @@ jobs:
       - name: Cross-build Android ARM64 tracer and loader
         working-directory: external/zproot
         run: zig build -Dtarget=aarch64-linux-android -Doptimize=ReleaseSafe
+
+      - name: Build and verify dynamic PT_INTERP handoff fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p build/pt-interp
+          python3 -m unittest samples.test_patch_elf_interp
+
+          zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie \
+            -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
+            -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+            samples/pt_interp_probe_guest.S -o build/pt-interp/guest
+
+          zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
+            -Wl,-e,_start -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+            samples/pt_interp_probe_interpreter.S -o build/pt-interp/interpreter.so
+
+          readelf -h build/pt-interp/guest | grep -q 'Class:.*ELF64'
+          readelf -h build/pt-interp/guest | grep -q 'Type:.*DYN'
+          readelf -h build/pt-interp/guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/pt-interp/guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
+          readelf -h build/pt-interp/interpreter.so | grep -q 'Type:.*DYN'
+          readelf -h build/pt-interp/interpreter.so | grep -q 'Machine:.*AArch64'
+          readelf -l build/pt-interp/interpreter.so | grep -q 'LOAD'
+          if readelf -l build/pt-interp/interpreter.so | grep -q 'INTERP'; then
+            echo "The freestanding test interpreter must not have its own PT_INTERP."
+            exit 1
+          fi
+
+          python3 samples/patch_elf_interp.py build/pt-interp/guest \
+            build/pt-interp/guest.patched /proc/self/cwd/libzproot_loader.so
+          readelf -l build/pt-interp/guest.patched | grep -Fq '/proc/self/cwd/libzproot_loader.so'
+          file build/pt-interp/guest build/pt-interp/interpreter.so build/pt-interp/guest.patched
 
       - name: Verify and package candidate
         working-directory: external/zproot
