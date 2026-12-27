@@ -108,3 +108,16 @@ Do not silently change the mapping between touch and mouse while a guest session
 5. Add dock/task-switcher window management only after the guest window backend exposes real window identities and focus events.
 
 The current build has no Wine desktop session, no guest-window enumeration, and no functional EXE launch. This contract is not a feature-completion claim.
+
+
+## Implemented pure input/session primitives (2026-12-27)
+
+The Android source now contains `GuestViewport`, `DesktopSessionReducer`, and `GuestInputController` with JVM unit tests.
+
+- `GuestViewport` maps viewport-local physical pixels to guest pixels and rejects points outside the content rectangle.
+- `DesktopSessionReducer` rejects invalid lifecycle transitions. A session becomes Running only after both process startup and display attachment; display loss moves a running session to Paused.
+- `GuestInputController` emits typed pointer, button, key, text, and wheel events. It suppresses duplicate down/up transitions and provides `cancelAll()`, which releases held mouse buttons and keys in reverse press order.
+- Text input remains distinct from physical key events, so Unicode/IME input does not get incorrectly synthesized as key codes.
+- The current controller is a tested model only. It is not yet connected to a guest process, Wine window backend, or Android touch surface.
+
+CI must pass the JVM unit tests before these primitives are considered build-verified. Device instrumentation is still required before claiming correct Android event delivery.
