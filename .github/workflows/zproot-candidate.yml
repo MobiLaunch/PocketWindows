@@ -205,9 +205,11 @@ jobs:
       - name: Build and QEMU-test glibc dynamic guest
         run: |
           set -euo pipefail
-          SYSROOT="$(aarch64-linux-gnu-gcc -print-sysroot)"
+          SYSROOT="/usr/aarch64-linux-gnu"
+          test -d "$SYSROOT"
           LOADER="$(find "$SYSROOT" -name 'ld-linux-aarch64.so.1' \( -type f -o -type l \) -print -quit)"
-          LIBC="$(find "$SYSROOT" -name 'libc.so.6' -type f -print -quit)"
+          LIBC="$(find "$SYSROOT" -name 'libc.so.6' \( -type f -o -type l \) -print -quit)"
+          printf 'AArch64 sysroot: %s\nLoader: %s\nLibc: %s\n' "$SYSROOT" "$LOADER" "$LIBC"
           LIBGCC="$(aarch64-linux-gnu-gcc -print-file-name=libgcc_s.so.1)"
           test -n "$LOADER" && test -f "$LOADER"
           test -n "$LIBC" && test -f "$LIBC"
