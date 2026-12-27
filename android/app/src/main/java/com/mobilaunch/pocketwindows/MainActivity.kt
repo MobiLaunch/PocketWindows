@@ -188,7 +188,7 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
                 ))
             },
             enabled = !importing,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp),
             shape = RoundedCornerShape(18.dp),
             contentPadding = PaddingValues(vertical = 15.dp)
         ) {
@@ -379,7 +379,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp)
         ) {
             Icon(Icons.Rounded.Terminal, null)
             Spacer(Modifier.width(8.dp))
@@ -396,7 +396,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                     )
                     OutlinedButton(
                         onClick = { AndroidTracerProbe.share(context, tracerProbeReport!!) },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     ) {
                         Icon(Icons.Rounded.Share, null)
                         Spacer(Modifier.width(8.dp))
@@ -430,7 +430,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) {
             Icon(Icons.Rounded.Memory, null)
             Spacer(Modifier.width(8.dp))
@@ -440,7 +440,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
         if (report != null) {
             OutlinedButton(
                 onClick = { DeviceDiagnostics.share(context, report!!) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp)
             ) {
                 Icon(Icons.Rounded.Share, null)
                 Spacer(Modifier.width(8.dp))
@@ -496,7 +496,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                             view.holder.addCallback(callback)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(180.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).height(180.dp)
                 )
                 Text(
                     surfaceStatus,
@@ -542,7 +542,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = tokenInput,
             onValueChange = { tokenInput = it },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp),
             label = { Text("GitHub personal access token") },
             placeholder = { Text("github_pat_…") },
             singleLine = true,
@@ -561,7 +561,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                     android.net.Uri.parse("https://github.com/settings/personal-access-tokens/new")
                 ))
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) { Text("Create GitHub read-only token") }
 
         Button(
@@ -578,7 +578,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                     message = error.message ?: "Could not save token."
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) { Text("Save token") }
 
         OutlinedButton(
@@ -605,7 +605,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) {
             Icon(Icons.Rounded.Refresh, null)
             Spacer(Modifier.width(8.dp))
@@ -652,7 +652,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp)
                 ) {
                     Icon(Icons.Rounded.Download, null)
                     Spacer(Modifier.width(8.dp))
@@ -670,7 +670,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                         UpdateManager.openInstallPermissionSettings(context)
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
             ) { Text("Install verified update") }
         }
         message?.let { Text(it, color = if (messageIsError) Color(0xFFFF9B9B) else Muted, fontSize = 12.sp, lineHeight = 17.sp) }
