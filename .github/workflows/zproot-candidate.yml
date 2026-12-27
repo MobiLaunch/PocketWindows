@@ -47,6 +47,11 @@ jobs:
         with:
           version: 0.16.0
 
+      - name: Install AArch64 musl cross-build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
       - name: Run zproot unit tests
         working-directory: external/zproot
         run: zig build test
@@ -118,8 +123,9 @@ jobs:
           mkdir -p build/musl-root/usr/bin
           (
             cd external/musl
-            CC="zig cc -target aarch64-linux-musl -Wl,--no-dynamic-linker" \
-              AR=ar RANLIB=ranlib LIBCC= CROSS_COMPILE= \
+            CC=aarch64-linux-gnu-gcc \
+              AR=aarch64-linux-gnu-ar RANLIB=aarch64-linux-gnu-ranlib \
+              CROSS_COMPILE=aarch64-linux-gnu- LIBCC="-lgcc -lgcc_eh" \
               ./configure --target=aarch64-linux-musl --prefix=/usr \
                 --libdir=/lib --syslibdir=/lib --disable-wrapper
             make -j2
