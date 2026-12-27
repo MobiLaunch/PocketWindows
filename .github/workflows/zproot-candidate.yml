@@ -67,7 +67,7 @@ jobs:
 
           echo "Building dynamic AArch64 guest fixture"
           zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie -dynamic \
-            -Lbuild/pt-interp -Wl,--no-as-needed -l:libpw_probe_dependency.so \
+            -L"$PWD/build/pt-interp" -Wl,--no-as-needed -lpw_probe_dependency \
             -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
             -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
             samples/pt_interp_probe_guest.S -o build/pt-interp/guest
