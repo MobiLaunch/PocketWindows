@@ -15,10 +15,11 @@ import java.util.concurrent.TimeUnit
  * 2. A static ARM64 Linux guest executable that opens a marker through the
  *    configured rootfs, proving absolute-path rewriting.
  * 3. A pre-patched dynamic ELF whose PT_INTERP points through /proc/self/cwd
- *    to the packaged loader, testing loader mapping from an app-private rootfs.
+ *    to the packaged loader. The freestanding interpreter finds AT_ENTRY and
+ *    transfers control to the guest's own entry point.
  *
- * Stage 3 uses a freestanding interpreter stub, not glibc. This is not a
- * chroot, VM, general Linux compatibility test, Box64, Wine, or Windows EXE.
+ * Stage 3 validates the interpreter handoff, not libc or shared-library
+ * relocation. This is not a chroot, VM, Box64, Wine, or Windows EXE.
  */
 internal object AndroidTracerProbe {
     private const val TIMEOUT_SECONDS = 20L
@@ -133,16 +134,18 @@ internal object AndroidTracerProbe {
             ),
             workingDirectory = nativeDir
         )
-        val interpreterEntryPassed = interpRun.output.contains("PT_INTERP_LOADER_ENTRY_PASS")
+        val interpreterEntryPassed = interpRun.output.contains("PT_INTERP_INTERPRETER_ENTRY_PASS")
+        val guestEntryPassed = interpRun.output.contains("DYNAMIC_GUEST_ENTRY_PASS")
         val interpChildExited = interpRun.output.contains("child exited with 0", ignoreCase = true)
         val interpPassed = !interpRun.timedOut && interpRun.exitCode == 0 &&
-            interpreterEntryPassed && interpChildExited
+            interpreterEntryPassed && guestEntryPassed && interpChildExited
         report.append("Tracer exit code: ${interpRun.exitCode}\n")
         report.append("Interpreter entry marker observed: $interpreterEntryPassed\n")
-        report.append("Tracer observed child exit 0: $interpChildExited\n")
+        report.append("Dynamic guest entry marker observed: $guestEntryPassed\n")
+        report.append("Tracer observed guest exit 0: $interpChildExited\n")
         report.append("Stage 3 result: ${if (interpPassed) "PASS" else "FAIL"}\n")
         if (interpRun.output.isNotBlank()) report.append("\nPT_INTERP output:\n${interpRun.output}")
-        report.append("\nA Stage 3 PASS proves the kernel resolved the runtime PT_INTERP path, zproot's packaged loader mapped the freestanding ET_DYN interpreter from the app-private rootfs, and control reached that interpreter's entry point. It does not prove glibc/musl runtime compatibility, shared-library resolution, execution of the guest's own entry point, Box64, Wine, or Windows EXE execution.")
+        report.append("\nA Stage 3 PASS proves the kernel resolved the runtime PT_INTERP path, zproot mapped the freestanding ET_DYN interpreter from the app-private rootfs, and that interpreter transferred control to the dynamic guest's own entry point. The guest then exited cleanly. This does not prove musl/glibc runtime compatibility, shared-library relocation, Box64, Wine, or Windows EXE execution.")
 
         val allPassed = guestPassed && interpPassed
         "Result: ${if (allPassed) "PASS" else "FAIL"}\n$report"
