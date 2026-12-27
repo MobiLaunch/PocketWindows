@@ -50,7 +50,20 @@ jobs:
       - name: Install AArch64 musl cross-build toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu qemu-user
+
+      - name: Read cross-compiler version
+        id: cross-gcc
+        run: echo "version=$(aarch64-linux-gnu-gcc -dumpversion)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pinned musl build objects
+        uses: actions/cache@v4
+        with:
+          path: |
+            external/musl/obj
+            external/musl/lib
+            external/musl/config.mak
+          key: musl-aarch64-0784374-${{ runner.os }}-${{ steps.cross-gcc.outputs.version }}
 
       - name: Run zproot unit tests
         working-directory: external/zproot
@@ -166,7 +179,18 @@ jobs:
           readelf -d build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'NEEDED.*libc.so'
           readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Type:.*DYN'
           readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Machine:.*AArch64'
+          readelf -d build/musl-root/lib/libc.so > build/musl-root/lib/libc.dynamic.txt
+          if grep -F 'NEEDED' build/musl-root/lib/libc.dynamic.txt; then
+            echo "The musl libc fixture must not depend on a host shared runtime."
+            exit 1
+          fi
           file build/musl-root/lib/ld-musl-aarch64.so.1 build/musl-root/lib/libc.so build/musl-root/usr/bin/pw-musl-dynamic-guest
+
+          echo "Executing the real musl guest under AArch64 QEMU user mode"
+          qemu-aarch64 -L "$PWD/build/musl-root" \
+            "$PWD/build/musl-root/usr/bin/pw-musl-dynamic-guest" \
+            | tee build/musl-root/musl-smoke.log
+          grep -F 'MUSL_DYNAMIC_LIBC_PASS' build/musl-root/musl-smoke.log
 
       - name: Verify and package candidate
         working-directory: external/zproot
