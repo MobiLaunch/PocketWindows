@@ -118,7 +118,7 @@ jobs:
           mkdir -p build/musl-root/usr/bin
           (
             cd external/musl
-            CC="zig cc -target aarch64-linux-musl" \
+            CC="zig cc -target aarch64-linux-musl -Wl,--no-dynamic-linker" \
               AR=ar RANLIB=ranlib LIBCC= CROSS_COMPILE= \
               ./configure --target=aarch64-linux-musl --prefix=/usr \
                 --libdir=/lib --syslibdir=/lib --disable-wrapper
