@@ -2,7 +2,6 @@ package com.mobilaunch.pocketwindows
 
 import android.content.Context
 import android.graphics.Rect
-import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -29,7 +28,6 @@ internal class DesktopInputView(
     private var activePointerId: Int? = null
     private var touchMapper: TouchMouseMapper? = null
     private var suppressUntilAllPointersUp = false
-    private var lastViewport: GuestViewport? = null
 
     init {
         isFocusable = true
@@ -45,7 +43,6 @@ internal class DesktopInputView(
                 val pointerId = event.getPointerId(event.actionIndex)
                 val viewport = currentViewport() ?: return true
                 activePointerId = pointerId
-                lastViewport = viewport
                 touchMapper = TouchMouseMapper(input, viewport)
                 touchMapper?.onDown(pointerId, event.x, event.y)?.forEach(dispatch)
                 requestFocus()
@@ -102,6 +99,18 @@ internal class DesktopInputView(
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         val viewport = currentViewport() ?: return super.onGenericMotionEvent(event)
         when (event.actionMasked) {
+            MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> {
+                input.pointerMove(viewport, event.x, event.y)?.let(dispatch)
+                val pressed = event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS
+                val button = when (event.actionButton) {
+                    MotionEvent.BUTTON_PRIMARY -> GuestPointerButton.PRIMARY
+                    MotionEvent.BUTTON_SECONDARY -> GuestPointerButton.SECONDARY
+                    MotionEvent.BUTTON_TERTIARY -> GuestPointerButton.MIDDLE
+                    else -> null
+                }
+                if (button != null) input.button(button, pressed).forEach(dispatch)
+                return button != null
+            }
             MotionEvent.ACTION_SCROLL -> {
                 input.wheel(
                     event.getAxisValue(MotionEvent.AXIS_HSCROLL),
@@ -180,7 +189,6 @@ internal class DesktopInputView(
     private fun clearTouchGesture() {
         activePointerId = null
         touchMapper = null
-        lastViewport = null
     }
 
     private fun cancelAllInput() {
