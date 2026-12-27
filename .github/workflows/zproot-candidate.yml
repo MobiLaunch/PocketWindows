@@ -123,17 +123,25 @@ jobs:
               ./configure --target=aarch64-linux-musl --prefix=/usr \
                 --libdir=/lib --syslibdir=/lib --disable-wrapper
             make -j2
-            make DESTDIR=../../build/musl-root install-headers
           )
 
-          # Stage the runtime directly. Avoid the optional musl-gcc wrapper
-          # install target; the app needs only libc, loader and CRT objects.
-          mkdir -p build/musl-root/lib
+          # Stage headers and generated ABI files without host install wrappers.
+          mkdir -p build/musl-root/usr/include/bits build/musl-root/lib
+          cp -a external/musl/include/. build/musl-root/usr/include/
+          cp -a external/musl/arch/aarch64/bits/. build/musl-root/usr/include/bits/
+          cp -a external/musl/arch/generic/bits/. build/musl-root/usr/include/bits/
+          cp -a external/musl/obj/include/bits/. build/musl-root/usr/include/bits/
+
+          # The app needs libc, the interpreter and musl CRT startup objects.
           cp external/musl/lib/libc.so build/musl-root/lib/libc.so
           cp external/musl/lib/*.o build/musl-root/lib/
           # musl's loader is normally an absolute symlink to /lib/libc.so.
           # zproot is not a chroot, so store the loader as a real rootfs file.
           cp external/musl/lib/libc.so build/musl-root/lib/ld-musl-aarch64.so.1
+
+          test -s build/musl-root/usr/include/stdio.h
+          test -s build/musl-root/usr/include/bits/alltypes.h
+          test -s build/musl-root/usr/include/bits/syscall.h
 
           test -s build/musl-root/lib/libc.so
           test -e build/musl-root/lib/ld-musl-aarch64.so.1
