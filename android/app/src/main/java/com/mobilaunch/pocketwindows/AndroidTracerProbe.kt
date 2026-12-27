@@ -330,12 +330,7 @@ internal object AndroidTracerProbe {
         copyAssetAtomically(
             context,
             "musl-smoke/etc/ld-musl-aarch64.path",
-            File(etc, "ld-musl-aarch64.path"),
-            File(usrBin, "pw-glibc-dynamic-guest"),
-            File(lib, "ld-linux-aarch64.so.1"),
-            File(lib, "libc.so.6"),
-            File(lib, "libgcc_s.so.1"),
-            File(etc, "pocketwindows-glibc-marker")
+            File(etc, "ld-musl-aarch64.path")
         )
         copyAssetAtomically(
             context,
@@ -372,7 +367,12 @@ internal object AndroidTracerProbe {
             File(usrBin, "pw-musl-dynamic-guest"),
             File(lib, "ld-musl-aarch64.so.1"),
             File(lib, "libc.so"),
-            File(etc, "ld-musl-aarch64.path")
+            File(etc, "ld-musl-aarch64.path"),
+            File(usrBin, "pw-glibc-dynamic-guest"),
+            File(lib, "ld-linux-aarch64.so.1"),
+            File(lib, "libc.so.6"),
+            File(lib, "libgcc_s.so.1"),
+            File(etc, "pocketwindows-glibc-marker")
         )
         if (requiredFixtures.any { !it.isFile || it.length() == 0L }) {
             throw IOException("One or more PT_INTERP or musl rootfs fixtures are missing or empty.")
