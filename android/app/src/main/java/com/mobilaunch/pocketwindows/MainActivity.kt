@@ -349,7 +349,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Windows execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text(
-                    "The Runtime screen can verify Android child tracing, static Linux rootfs path translation, and an isolated dynamic PT_INTERP loader-mapping experiment. A PASS on that experiment is not glibc or general dynamic-linker support. Box64 and Wine are not integrated yet, so imported Windows files still cannot be launched in this build.",
+                    "Runtime checks cover Android child tracing, static rootfs path translation, a freestanding PT_INTERP handoff, and a real musl dynamic-linker/libc smoke test. Passing them validates the ARM64 Linux path only; glibc, Box64, Wine, and Windows EXE launching are still separate milestones.",
                     color = Muted,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -359,7 +359,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
 
         Text("Linux rootfs execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         Text(
-            "Run three bounded checks: launch the tracer against Android's /system/bin/true, run a static ARM64 guest through app-private rootfs path rewriting, then test whether a pre-patched dynamic ELF can enter the packaged PT_INTERP loader through /proc/self/cwd. The final stage uses a tiny freestanding interpreter stub; it is not glibc, Box64, Wine, or Windows execution.",
+            "Run four bounded checks: launch the tracer against Android's /system/bin/true, verify static ARM64 rootfs path rewriting, hand off a dynamic ELF through a freestanding PT_INTERP stub, then launch a C guest through a real musl dynamic linker and libc. These checks do not yet validate glibc, Box64, Wine, or Windows EXE execution.",
             color = Muted,
             fontSize = 13.sp,
             lineHeight = 18.sp
@@ -383,7 +383,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.Rounded.Terminal, null)
             Spacer(Modifier.width(8.dp))
-            Text(if (tracerProbeRunning) "Testing tracer…" else "Run Linux rootfs smoke test")
+            Text(if (tracerProbeRunning) "Testing tracer…" else "Run Linux runtime tests")
         }
         if (tracerProbeReport != null) {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
