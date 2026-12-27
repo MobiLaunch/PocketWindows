@@ -49,6 +49,24 @@ class GuestInputControllerTest {
         assertTrue(controller.cancelAll().isEmpty())
     }
 
+    @Test fun cancellationPreservesReverseOrderAcrossMixedControls() {
+        val controller = GuestInputController()
+        controller.key(29, true)
+        controller.button(GuestPointerButton.PRIMARY, true)
+        controller.key(42, true)
+        controller.button(GuestPointerButton.SECONDARY, true)
+
+        assertEquals(
+            listOf(
+                GuestInputEvent.PointerButton(GuestPointerButton.SECONDARY, false),
+                GuestInputEvent.Key(42, false),
+                GuestInputEvent.PointerButton(GuestPointerButton.PRIMARY, false),
+                GuestInputEvent.Key(29, false)
+            ),
+            controller.cancelAll()
+        )
+    }
+
     @Test fun textIsNotConvertedIntoPhysicalKeyEvents() {
         val controller = GuestInputController()
         assertEquals(listOf(GuestInputEvent.Text("Hello 🌍")), controller.text("Hello 🌍"))
