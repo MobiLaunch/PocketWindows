@@ -10,7 +10,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs two deliberately small gates:
+ * Runs three deliberately small gates:
  * 1. Android-native tracer against /system/bin/true.
  * 2. A static ARM64 Linux guest executable that opens a marker through the
  *    configured rootfs, proving absolute-path rewriting.
