@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - "runtime/**"
+      - "samples/**"
       - ".github/workflows/zproot-candidate.yml"
   workflow_dispatch:
 
