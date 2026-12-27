@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, "feature/android-ptrace-probe", "feature/arm64-wine-runtime-evaluation"]
+    branches: [main, "feature/android-ptrace-probe", "feature/arm64-wine-runtime-evaluation", "feature/mobile-first-shell"]
     paths:
       - "android/**"
       - "samples/**"
