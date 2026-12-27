@@ -93,7 +93,7 @@ jobs:
           echo "Building dynamic AArch64 guest fixture"
           zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie -dynamic \
             -L"$PWD/build/pt-interp" -Wl,--no-as-needed -lpw_probe_dependency \
-            -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
+            -Wl,--dynamic-linker=/lib/ld-pw-interp-test.so -Wl,-e,_start \
             -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
             samples/pt_interp_probe_guest.S -o build/pt-interp/guest
           test -s build/pt-interp/guest
@@ -103,7 +103,7 @@ jobs:
           grep -E 'Class:[[:space:]]+ELF64' build/pt-interp/guest.header.txt
           grep -E 'Type:[[:space:]]+DYN' build/pt-interp/guest.header.txt
           grep -E 'Machine:[[:space:]]+AArch64' build/pt-interp/guest.header.txt
-          grep -F '/lib/ld-musl-aarch64.so.1' build/pt-interp/guest.program-headers.txt
+          grep -F '/lib/ld-pw-interp-test.so' build/pt-interp/guest.program-headers.txt
           readelf -d build/pt-interp/guest > build/pt-interp/guest.dynamic.txt
           grep -F 'libpw_probe_dependency.so' build/pt-interp/guest.dynamic.txt
 
@@ -122,6 +122,16 @@ jobs:
             echo "The freestanding test interpreter must not have its own PT_INTERP."
             exit 1
           fi
+
+          echo "Executing freestanding interpreter-to-guest handoff under AArch64 QEMU"
+          mkdir -p build/pt-interp-rootfs/lib build/pt-interp-rootfs/usr/bin
+          cp build/pt-interp/interpreter.so build/pt-interp-rootfs/lib/ld-pw-interp-test.so
+          cp build/pt-interp/guest build/pt-interp-rootfs/usr/bin/pw-pt-interp-guest
+          qemu-aarch64 -L "$PWD/build/pt-interp-rootfs" \
+            "$PWD/build/pt-interp-rootfs/usr/bin/pw-pt-interp-guest" \
+            | tee build/pt-interp/qemu-handoff.log
+          grep -F 'PT_INTERP_INTERPRETER_ENTRY_PASS' build/pt-interp/qemu-handoff.log
+          grep -F 'DYNAMIC_GUEST_ENTRY_PASS' build/pt-interp/qemu-handoff.log
 
           echo "Patching PT_INTERP to the runtime-resolved Android loader path"
           python3 samples/patch_elf_interp.py build/pt-interp/guest \
