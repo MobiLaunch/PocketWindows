@@ -188,7 +188,7 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
                 ))
             },
             enabled = !importing,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             shape = RoundedCornerShape(18.dp),
             contentPadding = PaddingValues(vertical = 15.dp)
         ) {
@@ -379,7 +379,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) {
             Icon(Icons.Rounded.Terminal, null)
             Spacer(Modifier.width(8.dp))
@@ -440,7 +440,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
         if (report != null) {
             OutlinedButton(
                 onClick = { DeviceDiagnostics.share(context, report!!) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
             ) {
                 Icon(Icons.Rounded.Share, null)
                 Spacer(Modifier.width(8.dp))
@@ -542,7 +542,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = tokenInput,
             onValueChange = { tokenInput = it },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             label = { Text("GitHub personal access token") },
             placeholder = { Text("github_pat_…") },
             singleLine = true,
@@ -652,7 +652,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).heightIn(min = 56.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 ) {
                     Icon(Icons.Rounded.Download, null)
                     Spacer(Modifier.width(8.dp))
