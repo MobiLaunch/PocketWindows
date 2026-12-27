@@ -151,10 +151,15 @@ jobs:
 
           test -s build/musl-root/lib/libc.so
           test -e build/musl-root/lib/ld-musl-aarch64.so.1
-          zig cc -target aarch64-linux-musl --sysroot="$PWD/build/musl-root" \
-            -dynamic -L"$PWD/build/musl-root/lib" \
+          aarch64-linux-gnu-gcc -nostdinc -nostdlib -fPIE -pie \
+            -I"$PWD/build/musl-root/usr/include" \
+            -L"$PWD/build/musl-root/lib" \
             -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-rpath,/lib \
-            samples/musl_dynamic_smoke.c -o build/musl-root/usr/bin/pw-musl-dynamic-guest
+            "$PWD/build/musl-root/lib/Scrt1.o" \
+            "$PWD/build/musl-root/lib/crti.o" \
+            samples/musl_dynamic_smoke.c -lc -lgcc -lgcc_eh \
+            "$PWD/build/musl-root/lib/crtn.o" \
+            -o build/musl-root/usr/bin/pw-musl-dynamic-guest
 
           readelf -h build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'Machine:.*AArch64'
           readelf -l build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
