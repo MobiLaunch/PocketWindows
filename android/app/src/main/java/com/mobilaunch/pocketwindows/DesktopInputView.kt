@@ -85,9 +85,8 @@ internal class DesktopInputView(
                 return true
             }
 
-            MotionEvent.ACTION_CANCEL -> {
-                cancelTouchGesture()
-                suppressUntilAllPointersUp = false
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                cancelAllInput()
                 return true
             }
 
@@ -171,6 +170,11 @@ internal class DesktopInputView(
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (!gainFocus) cancelAllInput()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) cancelAllInput()
     }
 
     override fun onDetachedFromWindow() {
