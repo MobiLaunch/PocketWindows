@@ -135,6 +135,45 @@ jobs:
           printf 'POCKETWINDOWS_ROOTFS_V1\n' > android/app/src/main/assets/rootfs-smoke/etc/pocketwindows-rootfs-marker
           chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_rootfs_smoke.so
 
+      - name: Build isolated ARM64 PT_INTERP loader-mapping fixture
+        run: |
+          set -euo pipefail
+          mkdir -p build/pt-interp android/app/src/main/assets/pt-interp-smoke/usr/bin
+          mkdir -p android/app/src/main/assets/pt-interp-smoke/lib
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+
+          # The original guest remains data in the private rootfs. zproot reads
+          # its PT_INTERP, then --patched redirects execve to the packaged copy.
+          zig cc -target aarch64-linux-musl -nostdlib -fno-pie -no-pie \
+            -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
+            -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+            samples/pt_interp_probe_guest.S -o build/pt-interp/guest
+
+          # This freestanding ET_DYN stub is the guest's real interpreter for
+          # this test. It only prints a marker and exits; it is not libc.
+          zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
+            -Wl,-e,_start -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
+            samples/pt_interp_probe_interpreter.S -o build/pt-interp/interpreter.so
+
+          readelf -h build/pt-interp/guest | grep -q 'Machine:.*AArch64'
+          readelf -l build/pt-interp/guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
+          readelf -h build/pt-interp/interpreter.so | grep -q 'Type:.*DYN'
+          readelf -h build/pt-interp/interpreter.so | grep -q 'Machine:.*AArch64'
+          readelf -l build/pt-interp/interpreter.so | grep -q 'LOAD'
+
+          cp build/pt-interp/guest android/app/src/main/assets/pt-interp-smoke/usr/bin/pw-pt-interp-guest
+          cp build/pt-interp/interpreter.so android/app/src/main/assets/pt-interp-smoke/lib/ld-musl-aarch64.so.1
+
+          # /proc/self/cwd is intentionally a runtime-resolved path: it points
+          # to this child process's nativeLibraryDir working directory. This
+          # tests whether Android permits it as PT_INTERP; it is not assumed.
+          python3 samples/patch_elf_interp.py build/pt-interp/guest \
+            build/pt-interp/guest.patched /proc/self/cwd/libzproot_loader.so
+          readelf -l build/pt-interp/guest.patched | grep -Fq '/proc/self/cwd/libzproot_loader.so'
+          cp build/pt-interp/guest.patched android/app/src/main/jniLibs/arm64-v8a/libpw_pt_interp_guest_patched.so
+          chmod 0755 android/app/src/main/jniLibs/arm64-v8a/libpw_pt_interp_guest_patched.so
+          file build/pt-interp/guest build/pt-interp/interpreter.so build/pt-interp/guest.patched
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
