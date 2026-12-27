@@ -68,9 +68,9 @@ jobs:
           test -s build/pt-interp/guest
           readelf -h build/pt-interp/guest > build/pt-interp/guest.header.txt
           readelf -l build/pt-interp/guest > build/pt-interp/guest.program-headers.txt
-          grep -F 'Class:                             ELF64' build/pt-interp/guest.header.txt
-          grep -F 'Type:                              DYN' build/pt-interp/guest.header.txt
-          grep -F 'Machine:                           AArch64' build/pt-interp/guest.header.txt
+          grep -E 'Class:[[:space:]]+ELF64' build/pt-interp/guest.header.txt
+          grep -E 'Type:[[:space:]]+DYN' build/pt-interp/guest.header.txt
+          grep -E 'Machine:[[:space:]]+AArch64' build/pt-interp/guest.header.txt
           grep -F '/lib/ld-musl-aarch64.so.1' build/pt-interp/guest.program-headers.txt
 
           echo "Building freestanding ET_DYN interpreter fixture"
