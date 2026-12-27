@@ -31,11 +31,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Ink = Color(0xFF10131C)
-private val Panel = Color(0xFF1B2030)
-private val Mint = Color(0xFF9CF5D2)
-private val Lavender = Color(0xFFB9B5FF)
-private val Muted = Color(0xFFADB4C8)
+private val Ink = Color(0xFF0B111A)
+private val Panel = Color(0xFF151E2A)
+private val Raised = Color(0xFF202C3B)
+private val Mint = Color(0xFF91E7C1)
+private val Lavender = Color(0xFFB9C8FF)
+private val Muted = Color(0xFFB0BDCE)
+private val SoftOutline = Color(0xFF344356)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,10 +48,22 @@ class MainActivity : ComponentActivity() {
                 secondary = Lavender,
                 background = Ink,
                 surface = Panel,
+                surfaceVariant = Raised,
                 onPrimary = Ink,
-                onBackground = Color(0xFFF3F4FA),
-                onSurface = Color(0xFFF3F4FA)
-            )) { PocketWindowsApp() }
+                onBackground = Color(0xFFF2F5F8),
+                onSurface = Color(0xFFF2F5F8),
+                onSurfaceVariant = Muted,
+                outline = SoftOutline,
+                surfaceTint = Mint
+            ),
+                shapes = Shapes(
+                    extraSmall = RoundedCornerShape(10.dp),
+                    small = RoundedCornerShape(14.dp),
+                    medium = RoundedCornerShape(20.dp),
+                    large = RoundedCornerShape(26.dp),
+                    extraLarge = RoundedCornerShape(30.dp)
+                )
+            ) { PocketWindowsApp() }
         }
     }
 }
@@ -60,24 +74,50 @@ private fun PocketWindowsApp() {
     Scaffold(
         containerColor = Ink,
         bottomBar = {
-            NavigationBar(containerColor = Panel) {
+            NavigationBar(
+                containerColor = Panel,
+                contentColor = Color(0xFFF2F5F8),
+                tonalElevation = 8.dp,
+                windowInsets = WindowInsets.navigationBars
+            ) {
                 NavigationBarItem(
                     selected = tab == 0,
                     onClick = { tab = 0 },
                     icon = { Icon(Icons.Rounded.Apps, contentDescription = null) },
-                    label = { Text("Library") }
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Ink,
+                        selectedTextColor = Mint,
+                        indicatorColor = Mint,
+                        unselectedIconColor = Muted,
+                        unselectedTextColor = Muted
+                    ),
+                    label = { Text("Library", fontWeight = FontWeight.SemiBold) }
                 )
                 NavigationBarItem(
                     selected = tab == 1,
                     onClick = { tab = 1 },
                     icon = { Icon(Icons.Rounded.Memory, contentDescription = null) },
-                    label = { Text("Runtime") }
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Ink,
+                        selectedTextColor = Mint,
+                        indicatorColor = Mint,
+                        unselectedIconColor = Muted,
+                        unselectedTextColor = Muted
+                    ),
+                    label = { Text("Runtime", fontWeight = FontWeight.SemiBold) }
                 )
                 NavigationBarItem(
                     selected = tab == 2,
                     onClick = { tab = 2 },
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                    label = { Text("Settings") }
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Ink,
+                        selectedTextColor = Mint,
+                        indicatorColor = Mint,
+                        unselectedIconColor = Muted,
+                        unselectedTextColor = Muted
+                    ),
+                    label = { Text("Settings", fontWeight = FontWeight.SemiBold) }
                 )
             }
         }
@@ -122,7 +162,7 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 20.dp),
+        modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -133,7 +173,7 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 2.sp
             )
-            Text("Your Windows library.", fontSize = 29.sp, fontWeight = FontWeight.Bold)
+            Text("Your Windows library.", fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Text("Keep your Windows installers and apps together.", color = Muted)
         }
 
@@ -149,7 +189,7 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
             },
             enabled = !importing,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             contentPadding = PaddingValues(vertical = 15.dp)
         ) {
             Icon(if (importing) Icons.Rounded.HourglassTop else Icons.Rounded.Add, null)
@@ -181,7 +221,7 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
-                        Modifier.size(76.dp).background(
+                        Modifier.size(84.dp).background(
                             Brush.linearGradient(listOf(Mint.copy(alpha = .20f), Lavender.copy(alpha = .20f))),
                             CircleShape
                         ),
@@ -236,14 +276,14 @@ private fun LibraryScreen(modifier: Modifier = Modifier) {
 private fun LibraryEntryCard(entry: WindowsLibraryEntry, onRemove: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Panel),
-        shape = RoundedCornerShape(18.dp)
+        shape = RoundedCornerShape(20.dp)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 15.dp, top = 13.dp, bottom = 13.dp, end = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(44.dp).background(Color(0xFF292F43), RoundedCornerShape(13.dp)),
+                Modifier.size(48.dp).background(Color(0xFF292F43), RoundedCornerShape(13.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -264,7 +304,7 @@ private fun LibraryEntryCard(entry: WindowsLibraryEntry, onRemove: () -> Unit) {
                     fontSize = 12.sp
                 )
             }
-            IconButton(onClick = onRemove) {
+            IconButton(onClick = onRemove, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove file", tint = Muted)
             }
         }
@@ -301,7 +341,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier.fillMaxSize().padding(22.dp).verticalScroll(rememberScrollState()),
+        modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("Runtime", fontSize = 30.sp, fontWeight = FontWeight.Bold)
@@ -339,7 +379,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         ) {
             Icon(Icons.Rounded.Terminal, null)
             Spacer(Modifier.width(8.dp))
@@ -400,7 +440,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
         if (report != null) {
             OutlinedButton(
                 onClick = { DeviceDiagnostics.share(context, report!!) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
             ) {
                 Icon(Icons.Rounded.Share, null)
                 Spacer(Modifier.width(8.dp))
@@ -482,7 +522,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
     var messageIsError by remember { mutableStateOf(false) }
 
     Column(
-        modifier.fillMaxSize().padding(22.dp).verticalScroll(rememberScrollState()),
+        modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Settings", fontSize = 30.sp, fontWeight = FontWeight.Bold)
@@ -612,7 +652,7 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 ) {
                     Icon(Icons.Rounded.Download, null)
                     Spacer(Modifier.width(8.dp))
