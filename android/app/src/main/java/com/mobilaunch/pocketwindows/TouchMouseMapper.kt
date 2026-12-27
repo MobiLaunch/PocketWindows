@@ -37,8 +37,6 @@ internal class TouchMouseMapper(
 
     fun onMove(pointerId: Int, x: Float, y: Float): List<GuestInputEvent> {
         if (activePointerId != pointerId || !x.isFinite() || !y.isFinite()) return emptyList()
-        lastX = x
-        lastY = y
         if (!dragging && exceedsTouchSlop(x, y)) {
             dragging = true
             val events = mutableListOf<GuestInputEvent>()
