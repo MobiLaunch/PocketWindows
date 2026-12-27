@@ -60,30 +60,39 @@ jobs:
           mkdir -p build/pt-interp
           python3 -m unittest samples.test_patch_elf_interp
 
+          echo "Building dynamic AArch64 guest fixture"
           zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie \
             -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
             -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
             samples/pt_interp_probe_guest.S -o build/pt-interp/guest
+          test -s build/pt-interp/guest
+          readelf -h build/pt-interp/guest > build/pt-interp/guest.header.txt
+          readelf -l build/pt-interp/guest > build/pt-interp/guest.program-headers.txt
+          grep -F 'Class:                             ELF64' build/pt-interp/guest.header.txt
+          grep -F 'Type:                              DYN' build/pt-interp/guest.header.txt
+          grep -F 'Machine:                           AArch64' build/pt-interp/guest.header.txt
+          grep -F '/lib/ld-musl-aarch64.so.1' build/pt-interp/guest.program-headers.txt
 
+          echo "Building freestanding ET_DYN interpreter fixture"
           zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
             -Wl,-e,_start -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
             samples/pt_interp_probe_interpreter.S -o build/pt-interp/interpreter.so
-
-          readelf -h build/pt-interp/guest | grep -q 'Class:.*ELF64'
-          readelf -h build/pt-interp/guest | grep -q 'Type:.*DYN'
-          readelf -h build/pt-interp/guest | grep -q 'Machine:.*AArch64'
-          readelf -l build/pt-interp/guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
-          readelf -h build/pt-interp/interpreter.so | grep -q 'Type:.*DYN'
-          readelf -h build/pt-interp/interpreter.so | grep -q 'Machine:.*AArch64'
-          readelf -l build/pt-interp/interpreter.so | grep -q 'LOAD'
-          if readelf -l build/pt-interp/interpreter.so | grep -q 'INTERP'; then
+          test -s build/pt-interp/interpreter.so
+          readelf -h build/pt-interp/interpreter.so > build/pt-interp/interpreter.header.txt
+          readelf -l build/pt-interp/interpreter.so > build/pt-interp/interpreter.program-headers.txt
+          grep -F 'Type:                              DYN' build/pt-interp/interpreter.header.txt
+          grep -F 'Machine:                           AArch64' build/pt-interp/interpreter.header.txt
+          grep -F 'LOAD' build/pt-interp/interpreter.program-headers.txt
+          if grep -F 'INTERP' build/pt-interp/interpreter.program-headers.txt; then
             echo "The freestanding test interpreter must not have its own PT_INTERP."
             exit 1
           fi
 
+          echo "Patching PT_INTERP to the runtime-resolved Android loader path"
           python3 samples/patch_elf_interp.py build/pt-interp/guest \
             build/pt-interp/guest.patched /proc/self/cwd/libzproot_loader.so
-          readelf -l build/pt-interp/guest.patched | grep -Fq '/proc/self/cwd/libzproot_loader.so'
+          readelf -l build/pt-interp/guest.patched > build/pt-interp/guest-patched.program-headers.txt
+          grep -F '/proc/self/cwd/libzproot_loader.so' build/pt-interp/guest-patched.program-headers.txt
           file build/pt-interp/guest build/pt-interp/interpreter.so build/pt-interp/guest.patched
 
       - name: Verify and package candidate
