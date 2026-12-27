@@ -216,22 +216,18 @@ Do not add a nominal PT_INTERP smoke test until the executable-placement and loa
 
 A future interpreter-handoff PASS must be labelled only as loader mapping/control-transfer validation. A separate dynamically linked musl test is still required for a real C runtime and shared-library resolution; glibc, Box64, Wine, and Windows EXE execution remain later gates.
 
-## Isolated PT_INTERP loader-mapping experiment (new, not yet device-verified)
+## Dynamic PT_INTERP guest-entry handoff experiment (CI-verified, Android pending)
 
-The Android build now prepares a third Runtime-screen stage to test the loader path without hard-coding the app installation directory:
+The third Runtime-screen stage now exercises a complete freestanding interpreter-to-guest handoff rather than stopping at interpreter entry:
 
-- CI builds a minimal dynamic AArch64 ELF whose original PT_INTERP names '/lib/ld-musl-aarch64.so.1'.
-- A build-time fixture patcher creates a separate pre-patched copy whose PT_INTERP names '/proc/self/cwd/libzproot_loader.so'.
-- The pre-patched executable is packaged under jniLibs, so Android installs it in nativeLibraryDir, the approved executable location already used by the tracer and loader.
-- The original ELF and a tiny freestanding AArch64 ET_DYN interpreter stub are staged as data in the app-private rootfs.
-- The app starts zproot with --patched ./libpw_pt_interp_guest_patched.so --loader <nativeLibraryDir>/libzproot_loader.so and sets the working directory to nativeLibraryDir.
-- The zproot loader reads the original PT_INTERP from the rootfs copy, maps the freestanding interpreter stub from the rootfs into anonymous memory, and transfers control to its entry point. The stub prints PT_INTERP_LOADER_ENTRY_PASS and exits.
+- CI builds a position-independent AArch64 guest ELF with a real PT_INTERP entry naming '/lib/ld-musl-aarch64.so.1'. Its own entry point writes 'DYNAMIC_GUEST_ENTRY_PASS' and exits with status 0.
+- A separate freestanding AArch64 ET_DYN interpreter stub is built without libc and without its own PT_INTERP. It writes 'PT_INTERP_INTERPRETER_ENTRY_PASS', scans the original Linux initial stack for AT_ENTRY, and branches to that address.
+- The patcher creates a separate guest copy whose PT_INTERP names '/proc/self/cwd/libzproot_loader.so'. The patched copy is packaged under jniLibs in nativeLibraryDir; the original guest and freestanding interpreter are staged as rootfs data.
+- zproot's --patched path redirects the execve to the packaged copy and sets ZPROOT_REAL_INTERP to the original interpreter path under the rootfs. Its Android loader maps the freestanding ET_DYN interpreter, updates AT_BASE, and transfers to the interpreter entry point.
+- The test succeeds only if both interpreter and guest markers appear and zproot reports child exit 0.
 
-The /proc/self/cwd interpreter path is a deliberate runtime-resolution experiment: it should resolve to the child process's current working directory, avoiding an installation-specific absolute path. Android acceptance is not assumed. The device test must prove that the kernel resolves this path and that the loader's anonymous mapping and executable permission transition are allowed under the app's actual SELinux/seccomp policy.
+The candidate workflow now builds and inspects both ARM64 ELF fixtures, checks that the guest has the intended PT_INTERP, checks that the interpreter is ET_DYN and has no PT_INTERP of its own, runs the patcher regression tests, and verifies the patched interpreter path.
 
-A Stage 3 PASS is limited to:
-- kernel resolution of the packaged loader through /proc/self/cwd;
-- zproot's loader mapping a freestanding ET_DYN interpreter from app-private storage;
-- control reaching that interpreter's entry point and a clean child exit.
+**Scope:** a Stage 3 PASS will prove Android kernel resolution of the packaged loader path, zproot mapping of an app-private freestanding interpreter, and transfer from that interpreter to the original dynamic guest entry point. It still does not prove libc initialization, dynamic symbol relocation, shared-library loading, glibc/musl compatibility, Box64, Wine, or Windows EXE execution. The guest intentionally uses direct Linux syscalls and needs no libc.
 
-It does not prove that the guest executable's own entry point runs, nor does it prove musl/glibc, shared-library loading, Box64, Wine, or Windows EXE execution. A real dynamically linked libc test remains a separate gate. The current implementation is an experiment awaiting Android device/emulator execution; CI fixture construction and ELF checks are not runtime proof.
+**Verification status:** CI source/fixture validation is green. The updated stage has not yet run on Android or an ARM64 Android emulator. The next runtime gate after it passes is a genuine dynamically linked musl executable and a compatible musl dynamic linker, followed by a glibc rootfs for Box64/Wine.
