@@ -123,7 +123,7 @@ jobs:
               ./configure --target=aarch64-linux-musl --prefix=/usr \
                 --libdir=/lib --syslibdir=/lib --disable-wrapper
             make -j2
-            make DESTDIR=../../build/musl-root install
+            make DESTDIR=../../build/musl-root install-libs install-headers
           )
 
           test -s build/musl-root/lib/libc.so
