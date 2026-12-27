@@ -186,7 +186,7 @@ jobs:
           readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Type:.*DYN'
           readelf -h build/musl-root/lib/ld-musl-aarch64.so.1 | grep -q 'Machine:.*AArch64'
           readelf -h build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'Machine:.*AArch64'
-          readelf -l build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -Fq '/lib/ld-pw-interp-test.so'
+          readelf -l build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
           readelf -d build/musl-root/usr/bin/pw-musl-dynamic-guest | grep -q 'NEEDED.*libc.so'
 
           mkdir -p android/app/src/main/assets/musl-smoke/lib \
@@ -255,7 +255,7 @@ jobs:
             samples/pt_interp_probe_interpreter.S -o build/pt-interp/interpreter.so
 
           readelf -h build/pt-interp/guest | grep -q 'Machine:.*AArch64'
-          readelf -l build/pt-interp/guest | grep -Fq '/lib/ld-musl-aarch64.so.1'
+          readelf -l build/pt-interp/guest | grep -Fq '/lib/ld-pw-interp-test.so'
           readelf -h build/pt-interp/interpreter.so | grep -q 'Type:.*DYN'
           readelf -h build/pt-interp/interpreter.so | grep -q 'Machine:.*AArch64'
           readelf -l build/pt-interp/interpreter.so | grep -q 'LOAD'
