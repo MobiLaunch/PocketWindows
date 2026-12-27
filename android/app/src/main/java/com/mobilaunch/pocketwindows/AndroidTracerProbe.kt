@@ -13,9 +13,12 @@ import java.util.concurrent.TimeUnit
  * Runs two deliberately small gates:
  * 1. Android-native tracer against /system/bin/true.
  * 2. A static ARM64 Linux guest executable that opens a marker through the
- *    configured rootfs, proving the tracer rewrites an absolute guest path.
+ *    configured rootfs, proving absolute-path rewriting.
+ * 3. A pre-patched dynamic ELF whose PT_INTERP points through /proc/self/cwd
+ *    to the packaged loader, testing loader mapping from an app-private rootfs.
  *
- * This is not a chroot, VM, general Linux compatibility test, Box64, or Wine.
+ * Stage 3 uses a freestanding interpreter stub, not glibc. This is not a
+ * chroot, VM, general Linux compatibility test, Box64, Wine, or Windows EXE.
  */
 internal object AndroidTracerProbe {
     private const val TIMEOUT_SECONDS = 20L
@@ -97,8 +100,51 @@ internal object AndroidTracerProbe {
         report.append("Tracer observed guest exit 0: $childExited\n")
         report.append("Stage 2 result: ${if (guestPassed) "PASS" else "FAIL"}\n")
         if (guestRun.output.isNotBlank()) report.append("\nTracer and guest output:\n${guestRun.output}")
-        report.append("\nA PASS proves this static ARM64 guest opened a file through zproot path rewriting. It does not test glibc, a dynamic PT_INTERP handoff, Box64, Wine, or Windows EXE execution.")
-        val allPassed = guestPassed
+        report.append("\nStage 2 proves static guest path translation only; it does not test dynamic linking or Windows execution.")
+
+        val patchedGuest = File(nativeDir, "libpw_pt_interp_guest_patched.so")
+        val originalDynamicGuest = File(rootfs, "usr/bin/pw-pt-interp-guest")
+        val realInterpreter = File(rootfs, "lib/ld-musl-aarch64.so.1")
+        report.append("\nStage 3 — dynamic PT_INTERP loader mapping\n")
+        report.append("Pre-patched guest packaged in nativeLibraryDir: ${patchedGuest.isFile && patchedGuest.canExecute()}\n")
+        report.append("Original guest present in rootfs: ${originalDynamicGuest.isFile}\n")
+        report.append("Freestanding ET_DYN interpreter present in rootfs: ${realInterpreter.isFile}\n")
+        report.append("Kernel PT_INTERP path: /proc/self/cwd/libzproot_loader.so\n")
+        if (!loader.canExecute() || !patchedGuest.isFile || !patchedGuest.canExecute() ||
+            !originalDynamicGuest.isFile || !realInterpreter.isFile
+        ) {
+            report.append("Stage 3 result: NOT RUN — one or more packaged loader fixtures are missing or not executable.\n")
+            return@withContext "Result: FAIL\n$report"
+        }
+
+        val interpRun = runProcess(
+            context = context,
+            logName = "zproot-pt-interp-smoke.log",
+            timeoutSeconds = TIMEOUT_SECONDS,
+            command = listOf(
+                tracer.absolutePath,
+                "--rootfs",
+                rootfs.absolutePath,
+                "--loader",
+                loader.absolutePath,
+                "--patched",
+                "./${patchedGuest.name}",
+                "/usr/bin/pw-pt-interp-guest"
+            ),
+            workingDirectory = nativeDir
+        )
+        val interpreterEntryPassed = interpRun.output.contains("PT_INTERP_LOADER_ENTRY_PASS")
+        val interpChildExited = interpRun.output.contains("child exited with 0", ignoreCase = true)
+        val interpPassed = !interpRun.timedOut && interpRun.exitCode == 0 &&
+            interpreterEntryPassed && interpChildExited
+        report.append("Tracer exit code: ${interpRun.exitCode}\n")
+        report.append("Interpreter entry marker observed: $interpreterEntryPassed\n")
+        report.append("Tracer observed child exit 0: $interpChildExited\n")
+        report.append("Stage 3 result: ${if (interpPassed) "PASS" else "FAIL"}\n")
+        if (interpRun.output.isNotBlank()) report.append("\nPT_INTERP output:\n${interpRun.output}")
+        report.append("\nA Stage 3 PASS proves the kernel resolved the runtime PT_INTERP path, zproot's packaged loader mapped the freestanding ET_DYN interpreter from the app-private rootfs, and control reached that interpreter's entry point. It does not prove glibc/musl runtime compatibility, shared-library resolution, execution of the guest's own entry point, Box64, Wine, or Windows EXE execution.")
+
+        val allPassed = guestPassed && interpPassed
         "Result: ${if (allPassed) "PASS" else "FAIL"}\n$report"
     }
 
@@ -148,19 +194,48 @@ internal object AndroidTracerProbe {
     }
 
     private fun installRootfsFixture(context: Context, rootfs: File) {
-        val etc = File(rootfs, "etc")
-        require(etc.canonicalFile.parentFile == rootfs.canonicalFile)
-        if (!etc.exists() && !etc.mkdirs()) throw IOException("Could not create rootfs /etc.")
+        if (!rootfs.exists() && !rootfs.mkdirs()) throw IOException("Could not create the rootfs fixture.")
+        val etc = ensureRootfsDirectory(rootfs, "etc")
+        val usrBin = ensureRootfsDirectory(rootfs, "usr/bin")
+        val lib = ensureRootfsDirectory(rootfs, "lib")
 
         copyAssetAtomically(
             context,
             "rootfs-smoke/etc/pocketwindows-rootfs-marker",
             File(etc, "pocketwindows-rootfs-marker")
         )
+        copyAssetAtomically(
+            context,
+            "pt-interp-smoke/usr/bin/pw-pt-interp-guest",
+            File(usrBin, "pw-pt-interp-guest")
+        )
+        copyAssetAtomically(
+            context,
+            "pt-interp-smoke/lib/ld-musl-aarch64.so.1",
+            File(lib, "ld-musl-aarch64.so.1")
+        )
         val marker = File(etc, "pocketwindows-rootfs-marker")
         if (!marker.isFile || marker.length() == 0L) {
             throw IOException("The rootfs marker is missing or empty.")
         }
+        if (!File(usrBin, "pw-pt-interp-guest").isFile ||
+            !File(lib, "ld-musl-aarch64.so.1").isFile
+        ) {
+            throw IOException("The PT_INTERP rootfs fixtures are missing.")
+        }
+    }
+
+    private fun ensureRootfsDirectory(rootfs: File, relativePath: String): File {
+        val root = rootfs.canonicalFile
+        val directory = File(root, relativePath).canonicalFile
+        if (!directory.path.startsWith(root.path + File.separator)) {
+            throw IOException("Rootfs fixture path escaped its root.")
+        }
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IOException("Could not create rootfs directory $relativePath.")
+        }
+        if (!directory.isDirectory) throw IOException("Rootfs path $relativePath is not a directory.")
+        return directory
     }
 
     private fun copyAssetAtomically(context: Context, assetPath: String, destination: File) {
@@ -183,7 +258,7 @@ internal object AndroidTracerProbe {
     fun share(context: Context, report: String) {
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(android.content.Intent.EXTRA_SUBJECT, "PocketWindows Linux rootfs smoke test")
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "PocketWindows Linux and PT_INTERP loader smoke tests")
             putExtra(android.content.Intent.EXTRA_TEXT, report)
         }
         context.startActivity(android.content.Intent.createChooser(intent, "Share runtime test results"))
