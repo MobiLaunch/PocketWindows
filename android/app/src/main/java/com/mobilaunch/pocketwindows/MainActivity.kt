@@ -349,7 +349,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Windows execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text(
-                    "The Runtime screen can verify Android child tracing and static Linux guest path translation. Dynamic Linux runtimes, Box64, and Wine are not integrated yet, so imported Windows files still cannot be launched in this build.",
+                    "The Runtime screen can verify Android child tracing, static Linux rootfs path translation, and an isolated dynamic PT_INTERP loader-mapping experiment. A PASS on that experiment is not glibc or general dynamic-linker support. Box64 and Wine are not integrated yet, so imported Windows files still cannot be launched in this build.",
                     color = Muted,
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -359,7 +359,7 @@ private fun RuntimeScreen(modifier: Modifier = Modifier) {
 
         Text("Linux rootfs execution", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         Text(
-            "Run two bounded checks: launch the tracer against Android's /system/bin/true, then run a bundled static ARM64 Linux guest that opens a marker through the configured app-private rootfs. This validates basic rootfs path rewriting, not dynamic linking or Windows execution.",
+            "Run three bounded checks: launch the tracer against Android's /system/bin/true, run a static ARM64 guest through app-private rootfs path rewriting, then test whether a pre-patched dynamic ELF can enter the packaged PT_INTERP loader through /proc/self/cwd. The final stage uses a tiny freestanding interpreter stub; it is not glibc, Box64, Wine, or Windows execution.",
             color = Muted,
             fontSize = 13.sp,
             lineHeight = 18.sp
