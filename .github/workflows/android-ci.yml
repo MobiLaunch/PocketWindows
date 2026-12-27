@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 # Pull requests get fast Kotlin/JVM feedback. Native toolchain setup, APK
-# assembly, and artifact production run once on pushes or manual dispatches.
+# assembly, and artifact production run on main or explicit manual dispatches.
 jobs:
   quick-check:
     if: github.event_name == 'pull_request'
