@@ -10,21 +10,22 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs three deliberately small gates:
+ * Runs four deliberately small gates:
  * 1. Android-native tracer against /system/bin/true.
  * 2. A static ARM64 Linux guest executable that opens a marker through the
  *    configured rootfs, proving absolute-path rewriting.
- * 3. A pre-patched dynamic ELF whose PT_INTERP points through /proc/self/cwd
- *    to the packaged loader. The freestanding interpreter finds AT_ENTRY and
- *    transfers control to the guest's own entry point.
+ * 3. A pre-patched dynamic ELF whose freestanding interpreter finds AT_ENTRY
+ *    and transfers control to the guest's own entry point.
+ * 4. A real dynamically linked musl guest that uses libc allocation and stdio.
  *
- * Stage 3 validates the interpreter handoff, not libc or shared-library
- * relocation. This is not a chroot, VM, Box64, Wine, or Windows EXE.
+ * Stage 3 validates interpreter handoff; Stage 4 validates musl loader/libc
+ * startup and shared-library resolution. Neither proves glibc, Box64, Wine,
+ * or Windows EXE execution. This is not a chroot or VM.
  */
 internal object AndroidTracerProbe {
-    private const val TIMEOUT_SECONDS = 20L
+    private const val TIMEOUT_SECONDS = 30L
     private const val MAX_OUTPUT_BYTES = 64 * 1024
-    private const val ROOTFS_NAME = "linux-rootfs-smoke-v1"
+    private const val ROOTFS_NAME = "linux-rootfs-smoke-v2"
     private const val GUEST_MARKER = "ROOTFS_PATH_TRANSLATION_PASS"
 
     suspend fun run(context: Context): String = withContext(Dispatchers.IO) {
@@ -105,14 +106,14 @@ internal object AndroidTracerProbe {
 
         val patchedGuest = File(nativeDir, "libpw_pt_interp_guest_patched.so")
         val originalDynamicGuest = File(rootfs, "usr/bin/pw-pt-interp-guest")
-        val realInterpreter = File(rootfs, "lib/ld-musl-aarch64.so.1")
-        report.append("\nStage 3 — dynamic PT_INTERP loader mapping\n")
+        val testInterpreter = File(rootfs, "lib/ld-pw-interp-test.so")
+        report.append("\nStage 3 — dynamic PT_INTERP interpreter-to-guest handoff\n")
         report.append("Pre-patched guest packaged in nativeLibraryDir: ${patchedGuest.isFile && patchedGuest.canExecute()}\n")
         report.append("Original guest present in rootfs: ${originalDynamicGuest.isFile}\n")
-        report.append("Freestanding ET_DYN interpreter present in rootfs: ${realInterpreter.isFile}\n")
+        report.append("Freestanding ET_DYN interpreter present in rootfs: ${testInterpreter.isFile}\n")
         report.append("Kernel PT_INTERP path: /proc/self/cwd/libzproot_loader.so\n")
         if (!loader.canExecute() || !patchedGuest.isFile || !patchedGuest.canExecute() ||
-            !originalDynamicGuest.isFile || !realInterpreter.isFile
+            !originalDynamicGuest.isFile || !testInterpreter.isFile
         ) {
             report.append("Stage 3 result: NOT RUN — one or more packaged loader fixtures are missing or not executable.\n")
             return@withContext "Result: FAIL\n$report"
@@ -145,9 +146,54 @@ internal object AndroidTracerProbe {
         report.append("Tracer observed guest exit 0: $interpChildExited\n")
         report.append("Stage 3 result: ${if (interpPassed) "PASS" else "FAIL"}\n")
         if (interpRun.output.isNotBlank()) report.append("\nPT_INTERP output:\n${interpRun.output}")
-        report.append("\nA Stage 3 PASS proves the kernel resolved the runtime PT_INTERP path, zproot mapped the freestanding ET_DYN interpreter from the app-private rootfs, and that interpreter transferred control to the dynamic guest's own entry point. The guest then exited cleanly. This does not prove musl/glibc runtime compatibility, shared-library relocation, Box64, Wine, or Windows EXE execution.")
+        report.append("\nA Stage 3 PASS proves the kernel resolved the runtime PT_INTERP path, zproot mapped the freestanding ET_DYN interpreter from the app-private rootfs, and that interpreter transferred control to the dynamic guest's own entry point. The guest then exited cleanly. It does not prove libc initialization or shared-library relocation.")
 
-        val allPassed = guestPassed && interpPassed
+        val muslGuest = File(nativeDir, "libpw_musl_dynamic_guest_patched.so")
+        val originalMuslGuest = File(rootfs, "usr/bin/pw-musl-dynamic-guest")
+        val muslLoader = File(rootfs, "lib/ld-musl-aarch64.so.1")
+        val muslLibc = File(rootfs, "lib/libc.so")
+        val muslPathConfig = File(rootfs, "etc/ld-musl-aarch64.path")
+        report.append("\nStage 4 — real musl dynamic linker and libc\n")
+        report.append("Pre-patched musl guest executable: ${muslGuest.isFile && muslGuest.canExecute()}\n")
+        report.append("Original musl guest staged in rootfs: ${originalMuslGuest.isFile}\n")
+        report.append("Musl dynamic linker staged in rootfs: ${muslLoader.isFile}\n")
+        report.append("Musl shared libc staged in rootfs: ${muslLibc.isFile}\n")
+        report.append("Musl library path configuration staged: ${muslPathConfig.isFile}\n")
+        if (!muslGuest.isFile || !muslGuest.canExecute() || !originalMuslGuest.isFile ||
+            !muslLoader.isFile || !muslLibc.isFile || !muslPathConfig.isFile
+        ) {
+            report.append("Stage 4 result: NOT RUN — one or more real musl runtime files are missing.\n")
+            return@withContext "Result: FAIL\n$report"
+        }
+
+        val muslRun = runProcess(
+            context = context,
+            logName = "zproot-musl-dynamic-smoke.log",
+            timeoutSeconds = TIMEOUT_SECONDS,
+            command = listOf(
+                tracer.absolutePath,
+                "--rootfs",
+                rootfs.absolutePath,
+                "--loader",
+                loader.absolutePath,
+                "--patched",
+                "./${muslGuest.name}",
+                "/usr/bin/pw-musl-dynamic-guest"
+            ),
+            workingDirectory = nativeDir
+        )
+        val muslMarkerPassed = muslRun.output.contains("MUSL_DYNAMIC_LIBC_PASS")
+        val muslChildExited = muslRun.output.contains("child exited with 0", ignoreCase = true)
+        val muslPassed = !muslRun.timedOut && muslRun.exitCode == 0 &&
+            muslMarkerPassed && muslChildExited
+        report.append("Tracer exit code: ${muslRun.exitCode}\n")
+        report.append("Musl libc marker observed: $muslMarkerPassed\n")
+        report.append("Tracer observed musl guest exit 0: $muslChildExited\n")
+        report.append("Stage 4 result: ${if (muslPassed) "PASS" else "FAIL"}\n")
+        if (muslRun.output.isNotBlank()) report.append("\nMusl loader and guest output:\n${muslRun.output}")
+        report.append("\nA Stage 4 PASS proves the real musl interpreter initialized, resolved its shared libc, and ran the C guest's malloc/string/stdio path. It does not prove glibc, Box64, Wine, or Windows EXE execution.")
+
+        val allPassed = guestPassed && interpPassed && muslPassed
         "Result: ${if (allPassed) "PASS" else "FAIL"}\n$report"
     }
 
@@ -214,17 +260,43 @@ internal object AndroidTracerProbe {
         )
         copyAssetAtomically(
             context,
-            "pt-interp-smoke/lib/ld-musl-aarch64.so.1",
+            "pt-interp-smoke/lib/ld-pw-interp-test.so",
+            File(lib, "ld-pw-interp-test.so")
+        )
+        copyAssetAtomically(
+            context,
+            "musl-smoke/usr/bin/pw-musl-dynamic-guest",
+            File(usrBin, "pw-musl-dynamic-guest")
+        )
+        copyAssetAtomically(
+            context,
+            "musl-smoke/lib/ld-musl-aarch64.so.1",
             File(lib, "ld-musl-aarch64.so.1")
+        )
+        copyAssetAtomically(
+            context,
+            "musl-smoke/lib/libc.so",
+            File(lib, "libc.so")
+        )
+        copyAssetAtomically(
+            context,
+            "musl-smoke/etc/ld-musl-aarch64.path",
+            File(etc, "ld-musl-aarch64.path")
         )
         val marker = File(etc, "pocketwindows-rootfs-marker")
         if (!marker.isFile || marker.length() == 0L) {
             throw IOException("The rootfs marker is missing or empty.")
         }
-        if (!File(usrBin, "pw-pt-interp-guest").isFile ||
-            !File(lib, "ld-musl-aarch64.so.1").isFile
-        ) {
-            throw IOException("The PT_INTERP rootfs fixtures are missing.")
+        val requiredFixtures = listOf(
+            File(usrBin, "pw-pt-interp-guest"),
+            File(lib, "ld-pw-interp-test.so"),
+            File(usrBin, "pw-musl-dynamic-guest"),
+            File(lib, "ld-musl-aarch64.so.1"),
+            File(lib, "libc.so"),
+            File(etc, "ld-musl-aarch64.path")
+        )
+        if (requiredFixtures.any { !it.isFile || it.length() == 0L }) {
+            throw IOException("One or more PT_INTERP or musl rootfs fixtures are missing or empty.")
         }
     }
 
@@ -261,7 +333,7 @@ internal object AndroidTracerProbe {
     fun share(context: Context, report: String) {
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(android.content.Intent.EXTRA_SUBJECT, "PocketWindows Linux and PT_INTERP loader smoke tests")
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "PocketWindows Linux, PT_INTERP, and musl runtime smoke tests")
             putExtra(android.content.Intent.EXTRA_TEXT, report)
         }
         context.startActivity(android.content.Intent.createChooser(intent, "Share runtime test results"))
