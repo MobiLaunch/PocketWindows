@@ -2,7 +2,8 @@ name: Android CI
 
 on:
   push:
-    branches: [main, "feature/android-ptrace-probe", "feature/arm64-wine-runtime-evaluation", "feature/mobile-first-shell"]
+    # Feature branches are validated by their PR quick-check. Full builds are
+    # reserved for main or an explicit workflow_dispatch.
     paths:
       - "android/**"
       - "samples/**"
@@ -64,7 +65,7 @@ jobs:
         run: gradle -p android :app:testDebugUnitTest
 
   assemble:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
