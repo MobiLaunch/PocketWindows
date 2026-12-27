@@ -148,9 +148,16 @@ jobs:
           mkdir -p android/app/src/main/assets/pt-interp-smoke/lib
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
 
+          # Force LLD to emit DT_NEEDED and PT_INTERP. The freestanding
+          # interpreter below deliberately does not load this test dependency.
+          zig cc -target aarch64-linux-musl -nostdlib -shared -fPIC \
+            -Wl,--build-id=none -Wl,-soname,libpw_probe_dependency.so \
+            samples/pt_interp_probe_dependency.S -o build/pt-interp/libpw_probe_dependency.so
+
           # The original guest remains data in the private rootfs. zproot reads
           # its PT_INTERP, then --patched redirects execve to the packaged copy.
           zig cc -target aarch64-linux-musl -nostdlib -fPIE -pie -dynamic \
+            -Lbuild/pt-interp -Wl,--no-as-needed -l:libpw_probe_dependency.so \
             -Wl,--dynamic-linker=/lib/ld-musl-aarch64.so.1 -Wl,-e,_start \
             -Wl,--build-id=none -Wl,-z,max-page-size=4096 \
             samples/pt_interp_probe_guest.S -o build/pt-interp/guest
