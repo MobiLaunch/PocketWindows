@@ -215,3 +215,23 @@ The static fixture avoids this issue by running from `nativeLibraryDir`, but it 
 Do not add a nominal PT_INTERP smoke test until the executable-placement and loader-path strategy is demonstrated on Android. The next implementation task is a small, explicit staging/launch experiment that preserves Android's executable-location requirements and supplies the runtime loader path without patching a read-only file or relying on a guessed install path. If this cannot be achieved using the current zproot interfaces, evaluate a narrowly scoped upstream change with tests before integrating it.
 
 A future interpreter-handoff PASS must be labelled only as loader mapping/control-transfer validation. A separate dynamically linked musl test is still required for a real C runtime and shared-library resolution; glibc, Box64, Wine, and Windows EXE execution remain later gates.
+
+## Isolated PT_INTERP loader-mapping experiment (new, not yet device-verified)
+
+The Android build now prepares a third Runtime-screen stage to test the loader path without hard-coding the app installation directory:
+
+- CI builds a minimal dynamic AArch64 ELF whose original PT_INTERP names '/lib/ld-musl-aarch64.so.1'.
+- A build-time fixture patcher creates a separate pre-patched copy whose PT_INTERP names '/proc/self/cwd/libzproot_loader.so'.
+- The pre-patched executable is packaged under jniLibs, so Android installs it in nativeLibraryDir, the approved executable location already used by the tracer and loader.
+- The original ELF and a tiny freestanding AArch64 ET_DYN interpreter stub are staged as data in the app-private rootfs.
+- The app starts zproot with --patched ./libpw_pt_interp_guest_patched.so --loader <nativeLibraryDir>/libzproot_loader.so and sets the working directory to nativeLibraryDir.
+- The zproot loader reads the original PT_INTERP from the rootfs copy, maps the freestanding interpreter stub from the rootfs into anonymous memory, and transfers control to its entry point. The stub prints PT_INTERP_LOADER_ENTRY_PASS and exits.
+
+The /proc/self/cwd interpreter path is a deliberate runtime-resolution experiment: it should resolve to the child process's current working directory, avoiding an installation-specific absolute path. Android acceptance is not assumed. The device test must prove that the kernel resolves this path and that the loader's anonymous mapping and executable permission transition are allowed under the app's actual SELinux/seccomp policy.
+
+A Stage 3 PASS is limited to:
+- kernel resolution of the packaged loader through /proc/self/cwd;
+- zproot's loader mapping a freestanding ET_DYN interpreter from app-private storage;
+- control reaching that interpreter's entry point and a clean child exit.
+
+It does not prove that the guest executable's own entry point runs, nor does it prove musl/glibc, shared-library loading, Box64, Wine, or Windows EXE execution. A real dynamically linked libc test remains a separate gate. The current implementation is an experiment awaiting Android device/emulator execution; CI fixture construction and ELF checks are not runtime proof.
