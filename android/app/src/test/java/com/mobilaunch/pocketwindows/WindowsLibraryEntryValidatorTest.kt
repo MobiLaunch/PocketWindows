@@ -52,7 +52,9 @@ class WindowsLibraryEntryValidatorTest {
         assertFalse(WindowsLibraryEntryValidator.isValid(exe(id = "../../outside")))
         assertFalse(WindowsLibraryEntryValidator.isValid(exe().copy(sizeBytes = 0)))
         assertFalse(WindowsLibraryEntryValidator.isValid(exe().copy(bitness = 16)))
-        assertFalse(WindowsLibraryEntryValidator.isValid(exe().copy(machine = 0)))
+        assertFalse(WindowsLibraryEntryValidator.isValid(exe().copy(machine = -1)))
+        assertFalse(WindowsLibraryEntryValidator.isValid(exe().copy(machine = 0x10000)))
+        assertTrue(WindowsLibraryEntryValidator.isValid(exe().copy(machine = 0)))
         assertFalse(WindowsLibraryEntryValidator.isValid(exe().copy(importedAt = 0)))
     }
 
