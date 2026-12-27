@@ -42,6 +42,13 @@ jobs:
           ref: 0784374d561435f7c787a555aeab8ede699ed298
           path: external/musl
 
+      - name: Check out pinned Box64 source
+        uses: actions/checkout@v4
+        with:
+          repository: ptitSeb/box64
+          ref: e2738036495d00516e805ff6430075d83ec78b87
+          path: external/box64
+
       - name: Set up Zig
         uses: mlugg/setup-zig@v2
         with:
@@ -50,7 +57,7 @@ jobs:
       - name: Install AArch64 musl cross-build toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu qemu-user
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu qemu-user cmake ninja-build
 
       - name: Read cross-compiler version
         id: cross-gcc
@@ -240,6 +247,66 @@ jobs:
             exit "$qemu_status"
           fi
           grep -F 'GLIBC_DYNAMIC_LIBC_PASS' build/glibc-rootfs/glibc-smoke.log
+
+      - name: Build and QEMU-test Box64 x86-64 Linux guest
+        run: |
+          set -euo pipefail
+          cat > build/aarch64-linux-gnu-toolchain.cmake <<'EOF'
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_ASM_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_SYSROOT /usr/aarch64-linux-gnu)
+          set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+          EOF
+
+          cmake -S external/box64 -B build/box64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/build/aarch64-linux-gnu-toolchain.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DARM64=ON -DARM_DYNAREC=ON -DBOX32=OFF -DBOX32_BINFMT=OFF \
+            -DSTATICBUILD=OFF
+          cmake --build build/box64 --parallel 2
+
+          BOX64_BIN="$(find build/box64 -type f -name box64 -perm -111 -print -quit)"
+          test -n "$BOX64_BIN" && test -x "$BOX64_BIN"
+          readelf -h "$BOX64_BIN" | grep -q 'Machine:.*AArch64'
+          readelf -l "$BOX64_BIN" | grep -Fq '/lib/ld-linux-aarch64.so.1'
+
+          # Stage every direct ARM64 shared dependency from the same cross
+          # sysroot into the minimal glibc root used by the QEMU smoke test.
+          while IFS= read -r soname; do
+            [ -n "$soname" ] || continue
+            source="$(find /usr/aarch64-linux-gnu /usr/lib/gcc-cross/aarch64-linux-gnu \
+              -name "$soname" \( -type f -o -type l \) -print -quit)"
+            if [ -z "$source" ]; then
+              echo "Missing Box64 ARM64 dependency: $soname"
+              exit 1
+            fi
+            cp -L "$source" "build/glibc-rootfs/lib/$soname"
+          done < <(readelf -d "$BOX64_BIN" | awk -F'[][]' '/Shared library/ {print $2}')
+
+          mkdir -p build/box64-rootfs/usr/bin
+          gcc -O2 -static -no-pie samples/box64_linux_smoke.c \
+            -o build/box64-rootfs/usr/bin/pw-box64-x86_64-guest
+          readelf -h build/box64-rootfs/usr/bin/pw-box64-x86_64-guest | grep -q 'Machine:.*Advanced Micro Devices X86-64'
+
+          echo "Running ARM64 Box64 under QEMU against a static x86-64 Linux guest"
+          set +e
+          timeout 60s qemu-aarch64 -L "$PWD/build/glibc-rootfs" \
+            "$PWD/$BOX64_BIN" "$PWD/build/box64-rootfs/usr/bin/pw-box64-x86_64-guest" \
+            > build/box64/box64-smoke.log 2>&1
+          box64_status=$?
+          set -e
+          tail -n 100 build/box64/box64-smoke.log
+          if [ "$box64_status" -ne 0 ]; then
+            echo "Box64 QEMU smoke exited with status $box64_status"
+            exit "$box64_status"
+          fi
+          grep -F 'BOX64_X86_64_LINUX_PASS' build/box64/box64-smoke.log
 
       - name: Verify and package candidate
         working-directory: external/zproot
