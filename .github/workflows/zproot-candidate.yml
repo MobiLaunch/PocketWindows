@@ -268,7 +268,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DARM64=ON -DARM_DYNAREC=ON -DBOX32=OFF -DBOX32_BINFMT=OFF \
             -DSTATICBUILD=OFF
-          cmake --build build/box64 --parallel 2
+          cmake --build build/box64 --parallel 4
 
           BOX64_BIN="$(find build/box64 -type f -name box64 -perm -111 -print -quit)"
           test -n "$BOX64_BIN" && test -x "$BOX64_BIN"
@@ -295,7 +295,8 @@ jobs:
 
           echo "Running ARM64 Box64 under QEMU against a static x86-64 Linux guest"
           set +e
-          timeout 60s qemu-aarch64 -L "$PWD/build/glibc-rootfs" \
+          BOX64_DYNAREC=1 timeout -k 5s 120s qemu-aarch64 -strace \
+            -L "$PWD/build/glibc-rootfs" \
             "$PWD/$BOX64_BIN" "$PWD/build/box64-rootfs/usr/bin/pw-box64-x86_64-guest" \
             > build/box64/box64-smoke.log 2>&1
           box64_status=$?
