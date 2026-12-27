@@ -226,9 +226,17 @@ jobs:
           readelf -h build/glibc-rootfs/lib/ld-linux-aarch64.so.1 | grep -q 'Machine:.*AArch64'
 
           echo "Executing glibc dynamic guest under AArch64 QEMU user mode"
-          qemu-aarch64 -L "$PWD/build/glibc-rootfs" \
+          set +e
+          timeout 30s qemu-aarch64 -strace -L "$PWD/build/glibc-rootfs" \
             "$PWD/build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest" \
-            | tee build/glibc-rootfs/glibc-smoke.log
+            > build/glibc-rootfs/glibc-smoke.log 2>&1
+          qemu_status=$?
+          set -e
+          tail -n 100 build/glibc-rootfs/glibc-smoke.log
+          if [ "$qemu_status" -ne 0 ]; then
+            echo "glibc QEMU smoke exited with status $qemu_status"
+            exit "$qemu_status"
+          fi
           grep -F 'GLIBC_DYNAMIC_LIBC_PASS' build/glibc-rootfs/glibc-smoke.log
 
       - name: Verify and package candidate
