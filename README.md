@@ -29,6 +29,10 @@ The Pixel 10 Pro XL development device has passed the Vulkan Android surface tes
 
 The device uses Tensor G5 and an Imagination PowerVR D-Series GPU. Qualcomm Turnip / Adreno assumptions must not be applied to this device.
 
+## Desktop presentation and input
+
+The desktop surface/input boundary and required validation gates are documented in [DESKTOP_SURFACE_INPUT_CONTRACT.md](docs/DESKTOP_SURFACE_INPUT_CONTRACT.md). This is an implementation contract, not a claim that guest windows or EXE launch are available.
+
 ## Runtime direction
 
 The runtime investigation is focused on an Android-compatible ARM64 userspace, Wine, and x86-64 translation. Android's privileged virtualization APIs and inaccessible app-level `/dev/kvm` are not assumed to be available to ordinary app installs. See [runtime integration notes](runtime/README.md), [verified artifact downloads](docs/VERIFIED_RUNTIME_ARTIFACTS.md), and the [runtime manifest contract](docs/RUNTIME_MANIFEST.md).
