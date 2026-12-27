@@ -18,8 +18,6 @@ internal class TouchMouseMapper(
     private var activePointerId: Int? = null
     private var downX = 0f
     private var downY = 0f
-    private var lastX = 0f
-    private var lastY = 0f
     private var dragging = false
 
     init {
@@ -33,8 +31,6 @@ internal class TouchMouseMapper(
         activePointerId = pointerId
         downX = x
         downY = y
-        lastX = x
-        lastY = y
         dragging = false
         return emptyList()
     }
@@ -62,6 +58,10 @@ internal class TouchMouseMapper(
             if (dragging) events += input.button(GuestPointerButton.PRIMARY, false)
             reset()
             return events
+        }
+        if (!dragging && viewport.toGuest(x, y) == null) {
+            reset()
+            return emptyList()
         }
 
         if (!dragging && exceedsTouchSlop(x, y)) {
