@@ -22,7 +22,7 @@ internal object WindowsLibraryEntryValidator {
         return when (extension) {
             "exe" -> entry.bitness in setOf(32, 64) &&
                 entry.architecture.isNotBlank() &&
-                entry.machine in 1..0xFFFF
+                entry.machine in 0..0xFFFF
             "msi" -> entry.bitness == 0 &&
                 entry.architecture.isEmpty() &&
                 entry.subsystem.isEmpty() &&
