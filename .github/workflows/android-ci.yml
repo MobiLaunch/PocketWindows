@@ -50,6 +50,11 @@ jobs:
         with:
           packages: ""
 
+      # The Android Gradle module declares pinned NDK/CMake versions even
+      # for JVM test task configuration; install them without building zproot.
+      - name: Install pinned NDK and CMake
+        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
