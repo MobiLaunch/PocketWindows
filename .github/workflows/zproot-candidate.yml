@@ -123,13 +123,17 @@ jobs:
               ./configure --target=aarch64-linux-musl --prefix=/usr \
                 --libdir=/lib --syslibdir=/lib --disable-wrapper
             make -j2
-            make DESTDIR=../../build/musl-root install-libs install-headers
+            make DESTDIR=../../build/musl-root install-headers
           )
 
-          # musl installs ld-musl as an absolute symlink to /lib/libc.so.
-          # zproot is not a chroot, so materialize the loader as a real file.
-          cp build/musl-root/lib/libc.so build/musl-root/lib/ld-musl-aarch64.so.1.tmp
-          mv -f build/musl-root/lib/ld-musl-aarch64.so.1.tmp build/musl-root/lib/ld-musl-aarch64.so.1
+          # Stage the runtime directly. Avoid the optional musl-gcc wrapper
+          # install target; the app needs only libc, loader and CRT objects.
+          mkdir -p build/musl-root/lib
+          cp external/musl/lib/libc.so build/musl-root/lib/libc.so
+          cp external/musl/lib/*.o build/musl-root/lib/
+          # musl's loader is normally an absolute symlink to /lib/libc.so.
+          # zproot is not a chroot, so store the loader as a real rootfs file.
+          cp external/musl/lib/libc.so build/musl-root/lib/ld-musl-aarch64.so.1
 
           test -s build/musl-root/lib/libc.so
           test -e build/musl-root/lib/ld-musl-aarch64.so.1
