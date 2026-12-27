@@ -15,11 +15,11 @@ class TouchMouseMapperTest {
         assertTrue(mapper.onDown(1, 20f, 30f).isEmpty())
         assertEquals(
             listOf(
-                GuestInputEvent.PointerMove(120, 120),
+                GuestInputEvent.PointerMove(96, 120),
                 GuestInputEvent.PointerButton(GuestPointerButton.PRIMARY, true),
                 GuestInputEvent.PointerButton(GuestPointerButton.PRIMARY, false)
             ),
-            mapper.onUp(1, 30f, 30f)
+            mapper.onUp(1, 24f, 30f)
         )
         assertFalse(mapper.isGestureActive())
         assertEquals(0, input.pressedButtonCount())
