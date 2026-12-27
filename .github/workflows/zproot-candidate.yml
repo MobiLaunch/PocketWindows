@@ -126,6 +126,11 @@ jobs:
             make DESTDIR=../../build/musl-root install-libs install-headers
           )
 
+          # musl installs ld-musl as an absolute symlink to /lib/libc.so.
+          # zproot is not a chroot, so materialize the loader as a real file.
+          cp build/musl-root/lib/libc.so build/musl-root/lib/ld-musl-aarch64.so.1.tmp
+          mv -f build/musl-root/lib/ld-musl-aarch64.so.1.tmp build/musl-root/lib/ld-musl-aarch64.so.1
+
           test -s build/musl-root/lib/libc.so
           test -e build/musl-root/lib/ld-musl-aarch64.so.1
           zig cc -target aarch64-linux-musl --sysroot="$PWD/build/musl-root" \
