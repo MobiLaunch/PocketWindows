@@ -358,11 +358,94 @@ jobs:
           sha256sum libzproot.so libzproot_loader.so LICENSE candidate-manifest.json > SHA256SUMS
           zip -9 -r ../pocketwindows-zproot-arm64-candidate.zip .
 
+      - name: Package ARM64 glibc and Box64 runtime candidate
+        run: |
+          set -euo pipefail
+          ROOT="build/pocketwindows-arm64-box64-candidate"
+          mkdir -p "$ROOT/rootfs/lib" "$ROOT/rootfs/usr/bin" "$ROOT/native-executables" "$ROOT/licenses"
+
+          BOX64_BIN="$(find build/box64 -type f -name box64 -perm -111 -print -quit)"
+          test -n "$BOX64_BIN" && test -x "$BOX64_BIN"
+          cp "$BOX64_BIN" "$ROOT/rootfs/usr/bin/box64"
+          cp -L build/glibc-rootfs/lib/* "$ROOT/rootfs/lib/"
+          cp build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest "$ROOT/rootfs/usr/bin/"
+          cp build/box64-rootfs/usr/bin/pw-box64-x86_64-guest "$ROOT/rootfs/usr/bin/"
+          cp build/zproot-candidate/libzproot.so "$ROOT/"
+          cp build/zproot-candidate/libzproot_loader.so "$ROOT/"
+          cp external/zproot/LICENSE "$ROOT/licenses/zproot-MIT.txt"
+          cp external/box64/LICENSE "$ROOT/licenses/box64-MIT.txt"
+
+          # The app must execute ARM64 guest binaries from nativeLibraryDir.
+          # Patch Box64's PT_INTERP to the installed zproot loader; keep its
+          # original copy in rootfs so zproot can resolve the guest path.
+          python3 samples/patch_elf_interp.py "$BOX64_BIN" \
+            "$ROOT/native-executables/libbox64_patched.so" \
+            /proc/self/cwd/libzproot_loader.so
+          chmod 0755 "$ROOT/native-executables/libbox64_patched.so"
+          readelf -h "$ROOT/native-executables/libbox64_patched.so" | grep -q 'Machine:.*AArch64'
+          readelf -l "$ROOT/native-executables/libbox64_patched.so" | \
+            grep -Fq '/proc/self/cwd/libzproot_loader.so'
+
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          root = pathlib.Path("build/pocketwindows-arm64-box64-candidate")
+          records = []
+          for path in sorted(p for p in root.rglob("*") if p.is_file()):
+              data = path.read_bytes()
+              records.append({
+                  "path": path.relative_to(root).as_posix(),
+                  "sizeBytes": len(data),
+                  "sha256": hashlib.sha256(data).hexdigest()
+              })
+          manifest = {
+              "schemaVersion": 1,
+              "componentId": "pocketwindows-arm64-glibc-box64-candidate",
+              "status": "candidate-not-device-verified",
+              "target": "aarch64-linux-android-host-with-aarch64-linux-gnu-glibc-guest",
+              "box64Source": {
+                  "repository": "https://github.com/ptitSeb/box64",
+                  "commit": "e2738036495d00516e805ff6430075d83ec78b87",
+                  "license": "MIT"
+              },
+              "glibc": {
+                  "source": "Ubuntu AArch64 cross sysroot from ubuntu-latest",
+                  "abi": "AArch64 GNU/Linux",
+                  "note": "Minimal smoke-test root, not a general-purpose distribution."
+              },
+              "zproot": {
+                  "repository": "https://github.com/zproot/zproot",
+                  "commit": "1bec256b6a0f161139a5f62ae98181d9f66154c4",
+                  "license": "MIT"
+              },
+              "smokeTest": {
+                  "guest": "rootfs/usr/bin/pw-box64-x86_64-guest",
+                  "expectedOutput": "BOX64_X86_64_LINUX_PASS",
+                  "hostTest": "QEMU user-mode on CI; Android device execution remains required."
+              },
+              "files": records
+          }
+          (root / "runtime-manifest.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+
+          cd "$ROOT"
+          sha256sum $(find . -type f ! -name SHA256SUMS ! -name runtime-manifest.json | sort) runtime-manifest.json > SHA256SUMS
+          zip -9 -r ../pocketwindows-arm64-glibc-box64-candidate.zip .
+
       - name: Upload candidate artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: pocketwindows-zproot-arm64-candidate
           path: build/pocketwindows-zproot-arm64-candidate.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload ARM64 glibc and Box64 runtime candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketwindows-arm64-glibc-box64-candidate
+          path: build/pocketwindows-arm64-glibc-box64-candidate.zip
           if-no-files-found: error
           retention-days: 14
