@@ -1,0 +1,64 @@
+name: Windows PE fixture
+
+on:
+  pull_request:
+    paths:
+      - "samples/windows_pe_smoke.c"
+      - ".github/workflows/windows-pe-fixture.yml"
+  push:
+    branches: ["feature/windows-pe-smoke-fixture"]
+    paths:
+      - "samples/windows_pe_smoke.c"
+      - ".github/workflows/windows-pe-fixture.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-pe-fixture-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out PocketWindows
+        uses: actions/checkout@v4
+
+      - name: Set up pinned Zig compiler
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Build a real x86-64 Windows console executable
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows-pe
+          zig cc -target x86_64-windows-gnu -O2 \
+            -Wl,--subsystem,console \
+            samples/windows_pe_smoke.c \
+            -o build/windows-pe/pw-windows-pe-smoke.exe
+          test -s build/windows-pe/pw-windows-pe-smoke.exe
+          file build/windows-pe/pw-windows-pe-smoke.exe
+
+      - name: Verify PE architecture, subsystem, imports, and marker
+        run: |
+          set -euo pipefail
+          EXE=build/windows-pe/pw-windows-pe-smoke.exe
+          objdump -f "$EXE" | tee build/windows-pe/file-header.txt
+          objdump -p "$EXE" | tee build/windows-pe/pe-details.txt
+          grep -F "pei-x86-64" build/windows-pe/file-header.txt
+          grep -F "i386:x86-64" build/windows-pe/file-header.txt
+          grep -F "KERNEL32.dll" build/windows-pe/pe-details.txt
+          grep -F "GetStdHandle" build/windows-pe/pe-details.txt
+          grep -F "WriteFile" build/windows-pe/pe-details.txt
+          strings "$EXE" | grep -F "POCKETWINDOWS_WINDOWS_PE_PASS"
+
+      - name: Upload Windows PE smoke fixture
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketwindows-windows-pe-smoke
+          path: build/windows-pe/pw-windows-pe-smoke.exe
+          if-no-files-found: error
+          retention-days: 14
