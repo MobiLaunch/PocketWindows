@@ -308,6 +308,51 @@ jobs:
           fi
           grep -F 'BOX64_X86_64_LINUX_PASS' build/box64/box64-smoke.log
 
+          echo "Building a dynamically linked x86-64 glibc guest for Box64"
+          mkdir -p build/box64-rootfs/lib/x86_64-linux-gnu
+          gcc -O2 -Wl,--dynamic-linker=/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 \
+            samples/box64_glibc_dynamic_smoke.c \
+            -o build/box64-rootfs/usr/bin/pw-box64-glibc-dynamic-guest
+          readelf -h build/box64-rootfs/usr/bin/pw-box64-glibc-dynamic-guest | \
+            grep -q 'Machine:.*Advanced Micro Devices X86-64'
+          readelf -l build/box64-rootfs/usr/bin/pw-box64-glibc-dynamic-guest | \
+            grep -Fq '/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2'
+          readelf -d build/box64-rootfs/usr/bin/pw-box64-glibc-dynamic-guest | \
+            grep -q 'NEEDED.*libc.so.6'
+
+          X64_LIB_DIR="build/box64-rootfs/lib/x86_64-linux-gnu"
+          X64_LOADER="$(find /lib /usr/lib -name ld-linux-x86-64.so.2 -type f -print -quit)"
+          test -n "$X64_LOADER" && test -f "$X64_LOADER"
+          cp -L "$X64_LOADER" "$X64_LIB_DIR/ld-linux-x86-64.so.2"
+          while IFS= read -r soname; do
+            [ -n "$soname" ] || continue
+            source="$(ldd build/box64-rootfs/usr/bin/pw-box64-glibc-dynamic-guest | \
+              awk -v name="$soname" '$1 == name && $2 == "=>" { print $3; exit }')"
+            if [ -z "$source" ] || [ ! -f "$source" ]; then
+              echo "Could not resolve x86-64 guest dependency: $soname"
+              exit 1
+            fi
+            cp -L "$source" "$X64_LIB_DIR/$soname"
+          done < <(readelf -d build/box64-rootfs/usr/bin/pw-box64-glibc-dynamic-guest | \
+            awk -F'[][]' '/Shared library/ {print $2}')
+          test -s "$X64_LIB_DIR/libc.so.6"
+
+          echo "Running dynamically linked x86-64 glibc guest through Box64 under AArch64 QEMU"
+          set +e
+          BOX64_DYNAREC=1 BOX64_LD_LIBRARY_PATH="$PWD/$X64_LIB_DIR" \
+            timeout -k 5s 120s qemu-aarch64 -strace \
+              -L "$PWD/build/glibc-rootfs" \
+              "$PWD/$BOX64_BIN" "$PWD/build/box64-rootfs/usr/bin/pw-box64-glibc-dynamic-guest" \
+              > build/box64/box64-glibc-dynamic-smoke.log 2>&1
+          dynamic_status=$?
+          set -e
+          tail -n 120 build/box64/box64-glibc-dynamic-smoke.log
+          if [ "$dynamic_status" -ne 0 ]; then
+            echo "Box64 dynamic x86-64 guest exited with status $dynamic_status"
+            exit "$dynamic_status"
+          fi
+          grep -F 'BOX64_X86_64_GLIBC_DYNAMIC_PASS' build/box64/box64-glibc-dynamic-smoke.log
+
       - name: Verify and package candidate
         working-directory: external/zproot
         run: |
@@ -362,7 +407,7 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="build/pocketwindows-arm64-box64-candidate"
-          mkdir -p "$ROOT/rootfs/lib" "$ROOT/rootfs/usr/bin" "$ROOT/native-executables" "$ROOT/licenses"
+          mkdir -p "$ROOT/rootfs/lib" "$ROOT/rootfs/usr/bin" "$ROOT/rootfs/lib/x86_64-linux-gnu" "$ROOT/native-executables" "$ROOT/licenses"
 
           BOX64_BIN="$(find build/box64 -type f -name box64 -perm -111 -print -quit)"
           test -n "$BOX64_BIN" && test -x "$BOX64_BIN"
@@ -370,6 +415,8 @@ jobs:
           cp -L build/glibc-rootfs/lib/* "$ROOT/rootfs/lib/"
           cp build/glibc-rootfs/usr/bin/pw-glibc-dynamic-guest "$ROOT/rootfs/usr/bin/"
           cp build/box64-rootfs/usr/bin/pw-box64-x86_64-guest "$ROOT/rootfs/usr/bin/"
+          cp build/box64-rootfs/usr/bin/pw-box64-glibc-dynamic-guest "$ROOT/rootfs/usr/bin/"
+          cp -L build/box64-rootfs/lib/x86_64-linux-gnu/* "$ROOT/rootfs/lib/x86_64-linux-gnu/"
           cp build/zproot-candidate/libzproot.so "$ROOT/"
           cp build/zproot-candidate/libzproot_loader.so "$ROOT/"
           cp external/zproot/LICENSE "$ROOT/licenses/zproot-MIT.txt"
